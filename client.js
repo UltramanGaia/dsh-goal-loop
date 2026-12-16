@@ -477,7 +477,7 @@ window.__ModuleLoader__.load({
       h('div', { style: PANEL, role: 'dialog', 'aria-label': '启动目标循环' },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
           h('span', { style: { fontSize: '14px', fontWeight: 600, flex: '1 1 auto' } }, '启动目标循环'),
-          h(IconButton, { label: '关闭', onClick: () => setDialogOpen(false) }, h(CrossGlyph()))),
+          h(IconButton, { label: '关闭', onClick: () => setDialogOpen(false) }, h(CrossGlyph))),
         h('div', {
           style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' },
         }, '说清要达成什么。想先对齐边界就点「探讨需求」。'),
