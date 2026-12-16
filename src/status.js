@@ -79,7 +79,7 @@ export function summarize(status) {
   const parts = [`目标循环 ${status.status}`]
   parts.push(status.iteration.total > 0
     ? `第 ${status.iteration.index}/${status.iteration.total} 轮`
-    : `第 ${status.iteration.index} 轮（不限）`)
+    : `第 ${status.iteration.index} 轮 · ∞`)
   if (status.goal !== null) parts.push(`目标 ${status.goal.phase}`)
   if (status.goto !== null) parts.push(`需要你：${status.goto.reasonCode}`)
   else if (status.stop !== null) parts.push(status.stop.reasonCode)

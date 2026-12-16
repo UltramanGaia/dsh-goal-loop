@@ -325,14 +325,16 @@ interface DecisionInput {
 
 | 预算 | 默认 | 触发后 |
 |---|---|---|
-| `maxIterations` | 8（`0` = 不设上限） | `paused(iterations-exhausted)`；为 0 时该闸门关闭 |
-| `maxWallClock` | 2h（`until: 0` = 不设时限） | `expired(lease-timeout)`；为 0 时该闸门关闭 |
+| `maxIterations` | `0`（不设上限；正数才设上限） | `paused(iterations-exhausted)`；为 0 时该闸门关闭 |
+| `maxWallClock` | 无（`until: 0`；给数字才设时限） | `expired(lease-timeout)`；为 0 时该闸门关闭 |
 | `maxConsecutiveFailures` | 2 | `paused(repeated-failure)` |
 | `maxConsecutiveNoProgress` | 3 | `paused(no-progress)` |
 | goal 内 `maxGoalRounds` | 沿用 DSH 默认 256 / 规划器建议 | 由决策表 #6、#11 处理 |
 
 不设上限时，剩下的刹车只有：连续失败、连续无进展、规划器 `done` / `give-up`、人类停止。
-这是有意的取舍——上限是**默认**，不是教条；但要清楚两条闸门关掉之后，循环的边界就只剩"有没有进展"这一条。
+默认两维都不设上限：循环的终点交给规划器的 `done` / `give-up`，而不是一个拍脑袋的数字。
+想设上限随时可以（`--until 2h --iterations 6`，或表单里选）。但要清楚：不设上限时，
+边界只剩"连续失败 / 连续无进展"两条，而且后者对不断换目标的规划器几乎不触发。
 
 **无进展**的定义（不靠感觉）：连续若干轮的 `objective` 归一化后相同，或验收输出哈希相同，或 `git diff --stat` 无变化。三者任一命中即计一次。
 

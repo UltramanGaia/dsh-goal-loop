@@ -11,12 +11,13 @@ import { appendJournal, journalFile, newState } from './state.js'
 const USAGE = [
   'Usage:',
   '  /goal-loop start "<mission>" [--next "<first objective>"] [--until 2h|none] [--iterations 8|0] [--accept "<command>"]',
+  '  (--until defaults to none and --iterations to 0: both uncapped)',
   '  /goal-loop next "<objective>" [--accept "<command>"] [--rounds 24]',
   '  /goal-loop plan [--json] | status | journal [n] | resume | stop',
 ].join('\n')
 
-const DEFAULT_MAX_ITERATIONS = 8
-const DEFAULT_LEASE = '2h'
+const DEFAULT_MAX_ITERATIONS = 0
+const DEFAULT_LEASE = 'none'
 
 /**
  * Register the command against a composed command adapter.

@@ -594,3 +594,18 @@ test('the form can start a loop with no time limit and no iteration cap', async 
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+test('starting with no flags is uncapped in both dimensions', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    const run = harness(cwd)
+    const started = run.command('start "run until done"')
+    assert.equal(started.kind, 'success')
+    assert.match(started.text, /no time limit/)
+    const state = run.state()
+    assert.equal(state.lease.until, 0)
+    assert.equal(state.lease.maxIterations, 0)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})

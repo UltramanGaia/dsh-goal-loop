@@ -27,7 +27,7 @@ window.__ModuleLoader__.load({
 
     /** Minutes left on the lease, or null when the lease never ends. */
     function remaining(status) {
-      if (status.lease.remainingMs === null) return '不限制'
+      if (status.lease.remainingMs === null) return '∞'
       const minutes = Math.round(status.lease.remainingMs / 60000)
       return minutes <= 0 ? '已到期' : `剩 ${minutes}m`
     }
@@ -317,7 +317,7 @@ window.__ModuleLoader__.load({
       fontWeight: 500,
     }
 
-    const EMPTY_FORM = { mission: '', objective: '', acceptance: '', minutes: 60, iterations: 6 }
+    const EMPTY_FORM = { mission: '', objective: '', acceptance: '', minutes: 0, iterations: 0 }
 
     /** The start form: every value that the slash command takes as flags. */
     function GoalLoopForm(props) {
@@ -406,7 +406,7 @@ window.__ModuleLoader__.load({
             h('option', { value: '60' }, '1 小时'),
             h('option', { value: '120' }, '2 小时'),
             h('option', { value: '240' }, '4 小时'),
-            h('option', { value: '0' }, '不限制')),
+            h('option', { value: '0' }, '∞ 不限制')),
             h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '最多轮数'),
             h('select', {
               style: NUMBER,
@@ -417,7 +417,7 @@ window.__ModuleLoader__.load({
             h('option', { value: '6' }, '6'),
             h('option', { value: '12' }, '12'),
             h('option', { value: '24' }, '24'),
-            h('option', { value: '0' }, '不限')),
+            h('option', { value: '0' }, '∞ 不限')),
             h('span', { style: { flex: '1 1 auto' } }),
             h('button', {
               type: 'button',
