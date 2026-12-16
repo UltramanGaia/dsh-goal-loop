@@ -12,6 +12,7 @@
 import { exec } from 'node:child_process'
 import { promisify } from 'node:util'
 import { decide, LIMITS } from './decide.js'
+import { readFacts } from './facts.js'
 import { createPlanner, workspaceSnapshot } from './planner.js'
 import { appendJournal, loadState, removeState, saveState, toLoopView } from './state.js'
 import { buildStatus } from './status.js'
@@ -360,6 +361,7 @@ export function apply(ctx) {
         mission: state.mission,
         iterations: state.iterations,
         workspace: await workspaceSnapshot(cwd),
+        facts: readFacts(cwd),
       })
     } catch (error) {
       state.status = 'escalated'
@@ -594,6 +596,7 @@ export function apply(ctx) {
         mission: state.mission,
         iterations: state.iterations,
         workspace: await workspaceSnapshot(cwd),
+        facts: readFacts(cwd),
       })
     },
   }
