@@ -17,8 +17,12 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const POLL_MS = 3000
-    /** Client session service, bound in apply() so the dialog can speak for the user. */
+    /** Client session service, bound in apply() so the panel can speak for the user. */
     let clientSessions
+    /** Right-Sidebar navigation controller, bound in apply(). */
+    let clientSidebarRight
+    /** Tab type id: also the key its body and title register under. */
+    const PANEL_ID = 'dsh-goal-loop'
     const MAX_DETAIL = 90
 
     /** Shorten one line of copy without cutting a word in half. */
@@ -60,28 +64,6 @@ window.__ModuleLoader__.load({
         }
       }, [sessionId, tick])
       return status
-    }
-
-    let dialogOpen = false
-    let dialogSession
-    const dialogListeners = new Set()
-
-    // `shell.overlay` is root-scoped and carries no session props, so the
-    // session-scoped trigger records which conversation opened the dialog.
-    function setDialogOpen(next, sessionId) {
-      if (next) dialogSession = sessionId
-      dialogOpen = next
-      for (const listener of dialogListeners) listener()
-    }
-
-    function useDialogOpen() {
-      const [open, setOpen] = React.useState(dialogOpen)
-      React.useEffect(() => {
-        const listener = () => setOpen(dialogOpen)
-        dialogListeners.add(listener)
-        return () => { dialogListeners.delete(listener) }
-      }, [])
-      return open
     }
 
     /** Send one stop/resume command to the host route. */
@@ -419,146 +401,48 @@ window.__ModuleLoader__.load({
       }
     }
 
-    const BACKDROP = {
-      position: 'fixed',
-      inset: 0,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      background: 'var(--dsw-alias-bg-overlay, rgba(0, 0, 0, .35))',
-      zIndex: 60,
-    }
-
-    const PANEL = {
-      boxSizing: 'border-box',
-      width: 'min(520px, calc(100vw - 32px))',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '10px',
-      padding: '14px',
-      borderRadius: 'var(--dsw-radius-lg, 12px)',
-      border: '1px solid var(--dsw-alias-border-l1)',
-      background: 'var(--dsw-specific-menu, var(--dsw-alias-bg-layer-1))',
-      boxShadow: 'var(--dsw-elevation-panel)',
-      color: 'var(--dsw-alias-label-primary)',
-    }
-
-    /** The composer dialog: state a task, then either discuss it or start. */
-    function GoalLoopDialog(props) {
-      const [task, setTask] = React.useState('')
-      const [error, setError] = React.useState(null)
-      const [pending, setPending] = React.useState(false)
-      const canSend = task.trim().length > 0 && !pending
-
-      async function send(mode) {
-        if (!canSend) return
-        setPending(true)
-        setError(null)
-        const subject = task.trim()
-        const text = mode === 'discuss'
-          ? `我想做：${subject}\n\n先用 plan 模式跟我把需求聊清楚：边界、验收方式、什么算完成。谈拢之后再由你创建 goal-loop 推进。`
-          : `用 goal-loop 推进：${subject}\n\n如果目标或验收方式不清楚，先问我最关键的一个问题；清楚就直接由你创建 goal-loop。`
-        try {
-          await say(props.sessionId, text)
-          setTask('')
-          setDialogOpen(false)
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : String(failure))
-        } finally {
-          setPending(false)
-        }
+    /** Open the goal-loop tab in this Session's right Sidebar, if it is composed. */
+    function openPanel(sessionId) {
+      if (clientSidebarRight === undefined || sessionId === undefined) return
+      try {
+        clientSidebarRight.openTabIn(sessionId, PANEL_ID)
+      } catch (error) {
+        console.error('goal-loop: cannot open the right panel', error)
       }
-
-      return h('div', {
-        style: BACKDROP,
-        onClick: event => { if (event.target === event.currentTarget) setDialogOpen(false) },
-        onKeyDown: event => { if (event.key === 'Escape') setDialogOpen(false) },
-      },
-      h('div', { style: PANEL, role: 'dialog', 'aria-label': '启动目标循环' },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-          h('span', { style: { fontSize: '14px', fontWeight: 600, flex: '1 1 auto' } }, '启动目标循环'),
-          h(IconButton, { label: '关闭', onClick: () => setDialogOpen(false) }, h(CrossGlyph))),
-        h('div', {
-          style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' },
-        }, '说清要达成什么。想先对齐边界就点「探讨需求」。'),
-        h('textarea', {
-          autoFocus: true,
-          rows: 3,
-          value: task,
-          placeholder: '例如：把这个项目的测试补齐，直到 CI 全绿',
-          onChange: event => setTask(event.target.value),
-          onKeyDown: event => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void send('start')
-          },
-          style: {
-            boxSizing: 'border-box',
-            width: '100%',
-            resize: 'vertical',
-            padding: '8px 10px',
-            borderRadius: 'var(--dsw-radius-sm, 6px)',
-            border: '1px solid var(--dsw-alias-border-l1)',
-            background: 'var(--dsw-alias-bg-layer-1)',
-            color: 'var(--dsw-alias-label-primary)',
-            font: 'inherit',
-            fontSize: '13px',
-            lineHeight: '20px',
-            outline: 'none',
-          },
-        }),
-        error === null ? null : h('div', {
-          style: { fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' },
-        }, error),
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-          h('span', { style: { flex: '1 1 auto', fontSize: '11px', color: 'var(--dsw-alias-label-secondary)' } },
-            '⌘/Ctrl + Enter 直接开始'),
-          h('button', {
-            type: 'button',
-            style: { ...TEXT_BUTTON, height: '30px' },
-            onClick: () => setDialogOpen(false),
-          }, '取消'),
-          h('button', {
-            type: 'button',
-            style: { ...TEXT_BUTTON, height: '30px', opacity: canSend ? 1 : 0.4, cursor: canSend ? 'pointer' : 'default' },
-            disabled: !canSend,
-            onClick: () => { void send('discuss') },
-          }, pending ? '…' : '探讨需求'),
-          h('button', {
-            type: 'button',
-            style: { ...PRIMARY_BUTTON, height: '30px', opacity: canSend ? 1 : 0.4, cursor: canSend ? 'pointer' : 'default' },
-            disabled: !canSend,
-            onClick: () => { void send('start') },
-          }, pending ? '…' : '直接开始'))))
     }
 
-    /** Composer trigger for the dialog. */
-    function GoalLoopTrigger(props) {
-      const open = useDialogOpen()
-      const [hovered, setHovered] = React.useState(false)
-      const active = hovered || open
-      return h('button', {
-        type: 'button',
-        title: '启动目标循环',
-        'aria-label': '启动目标循环',
-        'aria-expanded': open,
-        onClick: () => setDialogOpen(!open, props.sessionId),
-        onMouseEnter: () => setHovered(true),
-        onMouseLeave: () => setHovered(false),
-        style: {
-          boxSizing: 'border-box',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          width: '28px',
-          height: '28px',
-          padding: 0,
-          border: 0,
-          borderRadius: '999px',
-          background: active ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
-          color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
-          cursor: 'pointer',
-          flex: 'none',
+    /** Right-panel tab title. */
+    function GoalLoopPanelTitle() {
+      return h('span', { style: { fontSize: '12px', fontWeight: 500 } }, '目标循环')
+    }
+
+    /** Right-panel tab body: the same status the dock card shows, with room to grow. */
+    function GoalLoopPanel(props) {
+      const status = useStatus(props.sessionId, 0)
+      if (status === null) return h('div', { style: { padding: '12px', fontSize: '12px', opacity: 0.7 } }, '读取中…')
+      if (status.active !== true) {
+        return h('div', {
+          style: { padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' },
         },
-      }, h(LoopGlyph, { color: 'currentColor' }))
+        h('div', { style: { fontWeight: 600 } }, '这里会放目标循环'),
+        h('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: '18px' } },
+          '当前会话还没有循环。面板已经能打开，说明右栏这条通路是通的。'),
+        h('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: '18px' } },
+          '下一步：把「说清要达成什么」和「探讨需求」搬进来。'))
+      }
+      const view = describe(status)
+      const tone = toneOf(status)
+      return h('div', {
+        style: { padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12px' },
+      },
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+        h(LoopGlyph, { color: TONE[tone] }),
+        h('span', { style: { fontWeight: 600 } }, labelOf(status))),
+      h('div', { style: { lineHeight: '18px' } }, view.text),
+      view.detail === '' ? null : h('div', {
+        style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: '18px' },
+      }, view.detail),
+      h('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, `任务：${status.mission}`))
     }
 
     /** The dock card itself. */
@@ -683,13 +567,22 @@ window.__ModuleLoader__.load({
           id: 'goal-loop-start',
           order: 15,
         }, GoalLoopTrigger))
-        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-          name: 'shell.overlay',
-          id: 'goal-loop-dialog',
-          order: 30,
-        }, () => (useDialogOpen() && dialogSession !== undefined
-          ? h(GoalLoopDialog, { sessionId: dialogSession })
-          : null)))
+
+        clientSidebarRight = ctx.get?.('sidebarRight')
+        const tabs = ctx.get?.('sidebarRightTabs')
+        if (tabs !== undefined && clientSidebarRight !== undefined) {
+          ctx.effect(() => tabs.register({ id: PANEL_ID, kind: PANEL_ID }))
+          ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+            name: 'sidebar.right.pane.tab',
+            key: PANEL_ID,
+          }, GoalLoopPanel))
+          ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+            name: 'sidebar.right.pane.tab.title',
+            key: PANEL_ID,
+          }, GoalLoopPanelTitle))
+        } else {
+          console.error('goal-loop: the right Sidebar is not composed; the panel is unavailable')
+        }
       },
     }
   },
