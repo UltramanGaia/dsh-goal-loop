@@ -174,6 +174,9 @@ node --test                    # 全部
 node --test test/docs.test.js  # 单个文件
 ```
 
+`test/e2e.test.js` 会起两个子进程，各跑一个真实循环（一个正常收尾、一个中途放弃），
+然后只读它们留在磁盘上的账本、用重放重建轨迹。
+
 不要写 `node --test test/` —— Node 会把目录参数当成模块路径，报 `MODULE_NOT_FOUND`。
 验收命令里也不要接 `| tail`：管道会把整条命令的退出码换成最后一段的，测试全红了也算“通过”。
 

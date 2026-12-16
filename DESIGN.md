@@ -475,6 +475,7 @@ client 半用 `conversation.composer.dock` 的 session 标准 props 拿到 `sess
 | 验收自查 | 未规定 | `src/acceptance.js` 判定验收命令是否可能掩盖失败（管道接 `tail`/`grep`/`wc` 等、`|| true`），结论随状态 payload 返回并显示在卡片上；命令照常执行，但它的 `pass` 不再被当证据 |
 | 账本文档 | 未规定 | README 的「账本格式」一节由 `test/docs.test.js` 守着：字段表、`kind` 表与 JSON 契约三者必须一致，实际写入的字段既不能多也不能少；`damagedLines` / `legacyLoopId` / `order` 三条行为描述会被逐条断言 |
 | 轨迹重放 | v2 才提"journal 聚合" | `src/trace.js`：`traceLoop(entries, loopId)` 纯函数重放，输出有序 `timeline`、逐轮迭代（`closed` / `verification` / `evidence`），无 `stop` 也没有 `done` 的轨迹标记为 `unfinished`；孤儿 `verify` 不凭空造迭代；缺失 `loopId` 与 `null` 同等对待 |
+| 端到端测试 | 未规定 | `test/e2e.test.js` 用子进程跑 `testkit/cycle-driver.js`：进程内建的是插件入口 + 命令处理器 + 真实文件系统，DSH 服务仍是测试替身——本仓库没有可执行 CLI，所谓"真 CLI"无从谈起 |
 | 重放文档 | 未规定 | README 的「轨迹重放」一节同样由 `test/docs.test.js` 守着：字段集合与 `traceLoop` 返回值逐字段比对，未完成规则、收尾 `kind`、legacy 分组三条语义各有一条断言 |
 | 账本读取 | 未规定 | `readJournal()` 的契约：顺序 = 文件顺序；非 JSON 对象的行计入 `damaged` 并跳过（不抛）；没有 `loopId` 的历史记录保留为 `loopId: null`，**不**重新归属；追加前若末尾缺换行先补一个，避免崩溃留下的半行吞掉下一条 |
 
