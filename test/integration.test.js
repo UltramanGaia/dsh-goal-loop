@@ -61,14 +61,25 @@ function fakeGoals() {
  */
 function harness(cwd, sessionId = 'session-1', services = {}) {
   const agent = {
-    id: 'agent-1',
+    // In DSH an Agent id is its SessionId; the fake keeps the same invariant.
+    id: sessionId,
     status: 'idle',
     session: { header: { id: sessionId, cwd } },
     inbox: { nextTurn: [], nextStep: [] },
   }
   const listeners = new Map()
   const commands = new Map()
+  const routes = new Map()
   const goals = fakeGoals()
+  const allServices = {
+    ...services,
+    webServer: {
+      register(route) {
+        routes.set(route.path, route)
+        return () => routes.delete(route.path)
+      },
+    },
+  }
   const ctx = {
     logger: { warn() {} },
     agents: {
@@ -83,7 +94,7 @@ function harness(cwd, sessionId = 'session-1', services = {}) {
       },
     },
     get(name) {
-      return services[name]
+      return allServices[name]
     },
     on(event, listener) {
       if (!listeners.has(event)) listeners.set(event, [])
@@ -100,6 +111,32 @@ function harness(cwd, sessionId = 'session-1', services = {}) {
     agent,
     goals,
     command: input => commands.get('goal-loop')({ agent, rawInput: input }),
+    route: path => routes.get(path),
+    /** Drive one HTTP request through the registered route. */
+    request: async (method, path, body) => {
+      const pathname = path.split('?')[0]
+      const route = routes.get(pathname)
+      assert.ok(route, `route ${pathname} is not registered`)
+      const payload = body === undefined ? '' : JSON.stringify(body)
+      const request = {
+        method,
+        url: path,
+        headers: body === undefined ? {} : { 'content-type': 'application/json' },
+        async *[Symbol.asyncIterator]() {
+          if (payload.length > 0) yield Buffer.from(payload)
+        },
+      }
+      let statusCode = 0
+      let text = ''
+      const response = {
+        set statusCode(value) { statusCode = value },
+        get statusCode() { return statusCode },
+        setHeader() {},
+        end(chunk) { text = String(chunk ?? '') },
+      }
+      await route.handler(request, response)
+      return { statusCode, json: text.length === 0 ? null : JSON.parse(text) }
+    },
     emit: (event, payload) => {
       for (const listener of listeners.get(event) ?? []) listener(payload)
     },
@@ -396,6 +433,36 @@ test('the iteration lease is enforced when a completion would exceed it', async 
     assert.equal(state.status, 'paused')
     assert.equal(state.stop.reasonCode, 'iterations-exhausted')
     assert.equal(state.iterations.length, 1)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('the status route reads, stops, and resumes through the same records', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    const run = harness(cwd)
+    run.command('start "mission" --iterations 4 --next "work"')
+
+    const read = await run.request('GET', '/goal-loop/status?session=session-1')
+    assert.equal(read.statusCode, 200)
+    assert.equal(read.json.active, true)
+    assert.equal(read.json.status, 'running')
+    assert.equal(read.json.iteration.index, 1)
+
+    const stopped = await run.request('POST', '/goal-loop/status', { session: 'session-1', action: 'stop' })
+    assert.equal(stopped.statusCode, 200)
+    assert.equal(stopped.json.ok, true)
+    assert.equal(run.state().status, 'paused')
+    assert.equal(run.goals.store.get(run.agent.id).activation, 'disarmed')
+
+    const resumed = await run.request('POST', '/goal-loop/status', { session: 'session-1', action: 'resume' })
+    assert.equal(resumed.statusCode, 200)
+    assert.equal(run.state().status, 'running')
+
+    const rejected = await run.request('POST', '/goal-loop/status', { session: 'session-1', action: 'explode' })
+    assert.equal(rejected.statusCode, 409)
+    assert.equal(rejected.json.ok, false)
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }

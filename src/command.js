@@ -171,45 +171,11 @@ function handle(ctx, control, invocation) {
         if (!ownedBySession) return { kind: 'error', text: foreign }
         return next(ctx, control, { agent, cwd, args, flags, state })
 
-      case 'stop': {
-        if (state === null) return { kind: 'error', text: 'No loop is recorded here.' }
-        if (!ownedBySession) return { kind: 'error', text: foreign }
-        state.status = 'paused'
-        state.stop = { reasonCode: 'human-stop', message: 'Stopped from the command line.', at: Date.now() }
-        state.escalation = null
-        try {
-          ctx.goals.disarm(agent)
-        } catch {
-          // A missing live goal needs no disarm.
-        }
-        appendJournal(cwd, { kind: 'stop', reasonCode: 'human-stop' })
-        control.writeLoop(cwd, state)
-        return { kind: 'success', text: `Loop stopped. The current goal keeps its durable phase, but no round will start until /goal-loop resume.` }
-      }
+      case 'stop':
+        return stopLoop(ctx, control, agent, cwd)
 
-      case 'resume': {
-        if (state === null) return { kind: 'error', text: 'No loop is recorded here. Start one with /goal-loop start "<mission>".' }
-        if (!ownedBySession) return { kind: 'error', text: foreign }
-        if (state.status === 'running') return { kind: 'success', text: 'The loop is already running.' }
-        if (state.lease.until > 0 && Date.now() >= state.lease.until) {
-          return { kind: 'error', text: 'The lease for this loop expired. Start a new loop with /goal-loop start.' }
-        }
-        const goal = currentGoal(ctx, agent)
-        if (goal !== null && goal.phase !== 'complete') {
-          try {
-            ctx.goals.resume(agent, { id: goal.id, revision: goal.revision })
-          } catch (error) {
-            return { kind: 'error', text: `Cannot resume the current goal: ${messageOf(error)}` }
-          }
-        }
-        state.status = 'running'
-        state.escalation = null
-        state.stop = null
-        appendJournal(cwd, { kind: 'resume', goalId: goal?.id ?? null })
-        control.writeLoop(cwd, state)
-        control.requestTick(agent)
-        return { kind: 'success', text: `Loop resumed (iteration ${state.iterations.length}/${state.lease.maxIterations}).` }
-      }
+      case 'resume':
+        return resumeLoop(ctx, control, agent, cwd)
 
       default:
         return { kind: 'error', text: `Unknown subcommand "${verb}".\n${USAGE}` }
@@ -458,4 +424,74 @@ function renderJournal(cwd, count) {
  */
 function messageOf(error) {
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Stop one loop without touching the current goal's durable phase.
+ * Shared by `/goal-loop stop` and the Web status strip's stop button.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {object} control - controller seam.
+ * @param {object} agent - live agent.
+ * @param {string} cwd - working directory.
+ * @returns {{kind: string, text: string}} command result.
+ */
+export function stopLoop(ctx, control, agent, cwd) {
+  const state = control.readLoop(cwd)
+  if (state === null) return { kind: 'error', text: 'No loop is recorded here.' }
+  if (state.sessionId !== control.sessionIdOf(agent)) {
+    return { kind: 'error', text: 'This loop belongs to another session in this working directory.' }
+  }
+  state.status = 'paused'
+  state.stop = { reasonCode: 'human-stop', message: 'Stopped from the status strip or command line.', at: Date.now() }
+  state.escalation = null
+  try {
+    ctx.goals.disarm(agent)
+  } catch {
+    // A missing live goal needs no disarm.
+  }
+  appendJournal(cwd, { kind: 'stop', reasonCode: 'human-stop' })
+  control.writeLoop(cwd, state)
+  return {
+    kind: 'success',
+    text: 'Loop stopped. The current goal keeps its durable phase, but no round will start until /goal-loop resume.',
+  }
+}
+
+/**
+ * Resume one loop and rearm its goal.
+ * Shared by `/goal-loop resume` and the Web status strip's resume button.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {object} control - controller seam.
+ * @param {object} agent - live agent.
+ * @param {string} cwd - working directory.
+ * @returns {{kind: string, text: string}} command result.
+ */
+export function resumeLoop(ctx, control, agent, cwd) {
+  const state = control.readLoop(cwd)
+  if (state === null) return { kind: 'error', text: 'No loop is recorded here. Start one with /goal-loop start "<mission>".' }
+  if (state.sessionId !== control.sessionIdOf(agent)) {
+    return { kind: 'error', text: 'This loop belongs to another session in this working directory.' }
+  }
+  if (state.status === 'running') return { kind: 'success', text: 'The loop is already running.' }
+  if (state.lease.until > 0 && Date.now() >= state.lease.until) {
+    return { kind: 'error', text: 'The lease for this loop expired. Start a new loop with /goal-loop start.' }
+  }
+  const goal = currentGoal(ctx, agent)
+  if (goal !== null && goal.phase !== 'complete') {
+    try {
+      ctx.goals.resume(agent, { id: goal.id, revision: goal.revision })
+    } catch (error) {
+      return { kind: 'error', text: `Cannot resume the current goal: ${messageOf(error)}` }
+    }
+  }
+  state.status = 'running'
+  state.escalation = null
+  state.stop = null
+  appendJournal(cwd, { kind: 'resume', goalId: goal?.id ?? null })
+  control.writeLoop(cwd, state)
+  control.requestTick(agent)
+  return {
+    kind: 'success',
+    text: `Loop resumed (iteration ${state.iterations.length}/${state.lease.maxIterations}).`,
+  }
 }

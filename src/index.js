@@ -15,7 +15,7 @@ import { decide, LIMITS } from './decide.js'
 import { createPlanner, workspaceSnapshot } from './planner.js'
 import { appendJournal, loadState, saveState, toLoopView } from './state.js'
 import { buildStatus } from './status.js'
-import { registerGoalLoopCommand } from './command.js'
+import { registerGoalLoopCommand, resumeLoop, stopLoop } from './command.js'
 
 export const name = 'goal-loop'
 export const inject = ['agents', 'goals', 'commands']
@@ -236,7 +236,7 @@ export function apply(ctx) {
         return
 
       case 'stop':
-        stopLoop(state, cwd, action.status, action.reasonCode, action.message)
+        stopWithReason(state, cwd, action.status, action.reasonCode, action.message)
         return
 
       case 'escalate': {
@@ -310,7 +310,7 @@ export function apply(ctx) {
    * @param {string} message - human-readable explanation.
    * @returns {void}
    */
-  function stopLoop(state, cwd, status, reasonCode, message) {
+  function stopWithReason(state, cwd, status, reasonCode, message) {
     state.status = status
     state.stop = { reasonCode, message, at: Date.now() }
     state.escalation = null
@@ -332,17 +332,17 @@ export function apply(ctx) {
     // The failure counters advanced while this iteration was closed, so the
     // budget gate from `decide()` has to be re-applied before opening another.
     if (state.budget.consecutiveFailures >= LIMITS.maxConsecutiveFailures) {
-      stopLoop(state, cwd, 'paused', 'repeated-failure',
+      stopWithReason(state, cwd, 'paused', 'repeated-failure',
         `${state.budget.consecutiveFailures} iterations in a row failed their acceptance check.`)
       return
     }
     if (state.budget.consecutiveNoProgress >= LIMITS.maxConsecutiveNoProgress) {
-      stopLoop(state, cwd, 'paused', 'no-progress',
+      stopWithReason(state, cwd, 'paused', 'no-progress',
         `${state.budget.consecutiveNoProgress} iterations in a row produced no measurable progress.`)
       return
     }
     if (state.iterations.length >= state.lease.maxIterations) {
-      stopLoop(state, cwd, 'paused', 'iterations-exhausted',
+      stopWithReason(state, cwd, 'paused', 'iterations-exhausted',
         `The loop reached its limit of ${state.lease.maxIterations} iterations.`)
       return
     }
@@ -576,43 +576,7 @@ export function apply(ctx) {
     }
   })
 
-  // Authenticated JSON read for the Web status strip. The Web server's default
-  // auth rule applies, so the browser's existing session cookie is required.
-  const webServer = ctx.get?.('webServer')
-  if (webServer !== undefined) {
-    ctx.effect(() => webServer.register({
-      kind: 'exact',
-      path: '/goal-loop/status',
-      handler: (request, response) => {
-        const url = new URL(request.url ?? '/', 'http://localhost')
-        const sessionId = url.searchParams.get('session') ?? ''
-        const agent = ctx.agents.get(sessionId)
-        let payload
-        if (agent === undefined) {
-          payload = { version: 1, active: false, reason: 'no-session' }
-        } else {
-          let goal = null
-          try {
-            goal = ctx.goals.get(agent) ?? null
-          } catch {
-            goal = null
-          }
-          payload = buildStatus({
-            state: readLoop(cwdOf(agent)),
-            goal,
-            sessionId,
-            now: Date.now(),
-          })
-        }
-        response.statusCode = 200
-        response.setHeader('content-type', 'application/json; charset=utf-8')
-        response.setHeader('cache-control', 'no-store')
-        response.end(JSON.stringify(payload))
-      },
-    }))
-  }
-
-  ctx.effect(() => registerGoalLoopCommand(ctx, {
+  const control = {
     cwdOf,
     sessionIdOf,
     readLoop,
@@ -630,7 +594,93 @@ export function apply(ctx) {
         workspace: await workspaceSnapshot(cwd),
       })
     },
-  }))
+  }
+
+  /**
+   * Answer one status-strip request: GET reads the loop, POST stops or resumes it.
+   * @param {import('node:http').IncomingMessage} request - HTTP request.
+   * @param {import('node:http').ServerResponse} response - HTTP response.
+   * @returns {Promise<void>} after the response settled.
+   */
+  async function serveStatus(request, response) {
+    const url = new URL(request.url ?? '/', 'http://localhost')
+    const send = (statusCode, payload) => {
+      response.statusCode = statusCode
+      response.setHeader('content-type', 'application/json; charset=utf-8')
+      response.setHeader('cache-control', 'no-store')
+      response.end(JSON.stringify(payload))
+    }
+
+    if (request.method === 'POST') {
+      const contentType = String(request.headers['content-type'] ?? '')
+      if (!contentType.startsWith('application/json')) {
+        send(415, { ok: false, error: 'expected application/json' })
+        return
+      }
+      const chunks = []
+      let size = 0
+      for await (const chunk of request) {
+        size += chunk.length
+        if (size > 8 * 1024) {
+          send(413, { ok: false, error: 'body too large' })
+          return
+        }
+        chunks.push(chunk)
+      }
+      let body
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      } catch {
+        send(400, { ok: false, error: 'invalid JSON' })
+        return
+      }
+      const agent = ctx.agents.get(String(body.session ?? ''))
+      if (agent === undefined) {
+        send(404, { ok: false, error: 'no live session' })
+        return
+      }
+      const cwd = cwdOf(agent)
+      const result = body.action === 'resume'
+        ? resumeLoop(ctx, control, agent, cwd)
+        : body.action === 'stop'
+          ? stopLoop(ctx, control, agent, cwd)
+          : { kind: 'error', text: `unknown action "${String(body.action)}"` }
+      send(result.kind === 'success' ? 200 : 409, { ok: result.kind === 'success', text: result.text })
+      return
+    }
+
+    const sessionId = url.searchParams.get('session') ?? ''
+    const agent = ctx.agents.get(sessionId)
+    if (agent === undefined) {
+      send(200, { version: 1, active: false, reason: 'no-session' })
+      return
+    }
+    let goal = null
+    try {
+      goal = ctx.goals.get(agent) ?? null
+    } catch {
+      goal = null
+    }
+    send(200, buildStatus({
+      state: readLoop(cwdOf(agent)),
+      goal,
+      sessionId,
+      now: Date.now(),
+    }))
+  }
+
+  // Authenticated JSON surface for the Web status strip. The Web server's default
+  // auth rule applies, so the browser's existing session cookie is required.
+  const webServer = ctx.get?.('webServer')
+  if (webServer !== undefined) {
+    ctx.effect(() => webServer.register({
+      kind: 'exact',
+      path: '/goal-loop/status',
+      handler: serveStatus,
+    }))
+  }
+
+  ctx.effect(() => registerGoalLoopCommand(ctx, control))
 }
 
 /**

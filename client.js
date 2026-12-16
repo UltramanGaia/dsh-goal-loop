@@ -32,8 +32,8 @@ window.__ModuleLoader__.load({
       return minutes <= 0 ? '已到期' : `剩 ${minutes}m`
     }
 
-    /** Poll the host route for one session. */
-    function useStatus(sessionId) {
+    /** Poll the host route for one session; re-runs when `tick` changes. */
+    function useStatus(sessionId, tick) {
       const [status, setStatus] = React.useState(null)
       React.useEffect(() => {
         if (sessionId === undefined || sessionId === null) return undefined
@@ -56,8 +56,60 @@ window.__ModuleLoader__.load({
           cancelled = true
           clearTimeout(timer)
         }
-      }, [sessionId])
+      }, [sessionId, tick])
       return status
+    }
+
+    /** Send one stop/resume command to the host route. */
+    async function act(sessionId, action) {
+      const response = await fetch('/goal-loop/status', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ session: String(sessionId), action }),
+      })
+      let payload = null
+      try {
+        payload = await response.json()
+      } catch {
+        payload = null
+      }
+      return {
+        ok: response.ok && payload !== null && payload.ok === true,
+        text: payload !== null && typeof payload.text === 'string'
+          ? payload.text
+          : payload !== null && typeof payload.error === 'string'
+            ? payload.error
+            : `HTTP ${response.status}`,
+      }
+    }
+
+    /** Square glyph for stop. */
+    function StopGlyph() {
+      return h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'currentColor', 'aria-hidden': true, style: { display: 'block' } },
+        h('rect', { x: 4.5, y: 4.5, width: 7, height: 7, rx: 1.4 }))
+    }
+
+    /** Play glyph for resume. */
+    function PlayGlyph() {
+      return h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'currentColor', 'aria-hidden': true, style: { display: 'block' } },
+        h('path', { d: 'M5.5 3.6c0-.5.5-.8.9-.6l6 4.4c.4.3.4.9 0 1.2l-6 4.4c-.4.3-.9 0-.9-.6z' }))
+    }
+
+    const ACTION = {
+      boxSizing: 'border-box',
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: '24px',
+      height: '24px',
+      padding: 0,
+      border: 0,
+      borderRadius: 'var(--dsw-radius-sm, 6px)',
+      background: 'transparent',
+      color: 'var(--dsw-alias-label-tertiary)',
+      cursor: 'pointer',
+      flex: 'none',
     }
 
     /** Tone of the leading glyph, following the loop's own state machine. */
@@ -172,12 +224,17 @@ window.__ModuleLoader__.load({
 
     /** The dock card itself. */
     function GoalLoopDock(props) {
-      const status = useStatus(props.sessionId)
+      const [tick, setTick] = React.useState(0)
+      const [pending, setPending] = React.useState(null)
+      const [error, setError] = React.useState(null)
+      const status = useStatus(props.sessionId, tick)
       if (status === null || status.active !== true) return null
 
       const tone = toneOf(status)
       const detail = detailOf(status)
       const trailing = trailingOf(status)
+      const canResume = status.status !== 'running' && status.status !== 'done'
+      const canStop = status.status === 'running' || status.goto !== null
       const tip = [
         `任务：${status.mission}`,
         detail,
@@ -186,12 +243,43 @@ window.__ModuleLoader__.load({
           : '详情：/goal-loop status　　继续：/goal-loop resume',
       ].join('\n')
 
+      async function run(action) {
+        if (pending !== null) return
+        setPending(action)
+        setError(null)
+        try {
+          const result = await act(props.sessionId, action)
+          if (!result.ok) setError(result.text)
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        } finally {
+          setPending(null)
+          setTick(value => value + 1)
+        }
+      }
+
       return h('div', { style: DOCK, 'data-goal-loop': status.loopId },
         h('div', { style: BAR, title: tip, role: 'status' },
           h(LoopGlyph, { color: TONE[tone] }),
           h('span', { style: LABEL }, labelOf(status)),
-          h('span', { style: DETAIL }, detail),
-          trailing === null ? null : h('span', { style: TRAILING }, trailing)))
+          h('span', { style: error === null ? DETAIL : { ...DETAIL, color: 'var(--dsw-alias-danger, #c0392b)' } }, error === null ? detail : error),
+          trailing === null ? null : h('span', { style: TRAILING }, trailing),
+          canResume ? h('button', {
+            type: 'button',
+            style: { ...ACTION, opacity: pending === null ? 1 : 0.4 },
+            title: '继续这个循环',
+            'aria-label': '继续这个循环',
+            disabled: pending !== null,
+            onClick: () => { void run('resume') },
+          }, h(PlayGlyph)) : null,
+          canStop ? h('button', {
+            type: 'button',
+            style: { ...ACTION, opacity: pending === null ? 1 : 0.4 },
+            title: '停止这个循环（不动当前目标的持久状态）',
+            'aria-label': '停止这个循环',
+            disabled: pending !== null,
+            onClick: () => { void run('stop') },
+          }, h(StopGlyph)) : null))
     }
 
     return {
