@@ -609,3 +609,50 @@ test('starting with no flags is uncapped in both dimensions', async () => {
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+test('a running loop can be edited without stopping it', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    const run = harness(cwd)
+    run.command('start "old mission" --iterations 4 --next "work" --accept "false"')
+
+    const before = Date.now()
+    const edited = await run.request('POST', '/goal-loop/status', {
+      session: 'session-1',
+      action: 'update',
+      mission: 'new mission',
+      acceptance: 'true',
+      minutes: 30,
+      iterations: 0,
+    })
+    assert.equal(edited.statusCode, 200)
+    assert.equal(edited.json.ok, true)
+
+    const state = run.state()
+    assert.equal(state.mission, 'new mission')
+    assert.deepEqual(state.iterations[0].acceptance, { kind: 'command', command: 'true' })
+    assert.equal(state.lease.maxIterations, 0)
+    assert.ok(state.lease.until >= before + 29 * 60 * 1000)
+
+    // The new check is the one used when the goal completes.
+    run.goals.store.get(run.agent.id).phase = 'complete'
+    run.emit('goal/changed', { agent: run.agent, change: { operation: 'complete' } })
+    await run.settle()
+    assert.equal(run.state().iterations[0].verification, 'pass')
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('an empty edit is refused instead of silently doing nothing', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    const run = harness(cwd)
+    run.command('start "mission" --iterations 2 --next "work"')
+    const refused = await run.request('POST', '/goal-loop/status', { session: 'session-1', action: 'update' })
+    assert.equal(refused.statusCode, 409)
+    assert.match(refused.json.text, /Nothing to change/)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})

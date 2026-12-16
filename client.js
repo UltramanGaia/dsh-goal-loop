@@ -136,6 +136,13 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }))
     }
 
+    /** Gear glyph for mid-flight editing. */
+    function GearGlyph() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
+        h('path', { d: 'M6.9 2.2h2.2l.4 1.6 1.3.8 1.6-.4 1.1 1.9-1.2 1.1v1.5l1.2 1.1-1.1 1.9-1.6-.4-1.3.8-.4 1.6H6.9l-.4-1.6-1.3-.8-1.6.4L2.5 9.8l1.2-1.1V7.2L2.5 6.1l1.1-1.9 1.6.4 1.3-.8z' }),
+        h('circle', { cx: '8', cy: '8', r: '1.7' }))
+    }
+
     /** Pencil glyph for the hand-off form. */
     function PencilGlyph() {
       return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
@@ -183,9 +190,9 @@ window.__ModuleLoader__.load({
         : `第 ${status.iteration.index} 轮`
       if (status.goto !== null) return `${status.goto.reasonCode} — ${clip(status.goto.question, MAX_DETAIL)}`
       if (status.status === 'running') {
-        const current = status.iteration.current === null
-          ? '当前无目标'
-          : status.iteration.current.objective
+        const current = status.goal !== null && typeof status.goal.objective === 'string'
+          ? status.goal.objective
+          : status.iteration.current === null ? '当前无目标' : status.iteration.current.objective
         return `${round} · ${clip(current, MAX_DETAIL)}`
       }
       const reason = status.stop === null ? status.status : status.stop.reasonCode
@@ -552,12 +559,92 @@ window.__ModuleLoader__.load({
         }, error))
     }
 
+
+    const STAY = '-1'
+
+    /** Mid-flight edit: mission, the open check, and the lease. */
+    function EditForm(props) {
+      const status = props.status
+      const current = status.iteration.current
+      const [mission, setMission] = React.useState(status.mission)
+      const [acceptance, setAcceptance] = React.useState(
+        current !== null && current.acceptance !== null && typeof current.acceptance.command === 'string'
+          ? current.acceptance.command
+          : '',
+      )
+      const [minutes, setMinutes] = React.useState(STAY)
+      const [iterations, setIterations] = React.useState(STAY)
+      const [error, setError] = React.useState(null)
+      const [pending, setPending] = React.useState(false)
+
+      async function submit() {
+        if (pending) return
+        setPending(true)
+        setError(null)
+        const payload = { mission, acceptance }
+        if (minutes !== STAY) payload.minutes = Number(minutes)
+        if (iterations !== STAY) payload.iterations = Number(iterations)
+        try {
+          const result = await act(props.sessionId, 'update', payload)
+          if (!result.ok) setError(result.text)
+          else props.onDone()
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        } finally {
+          setPending(false)
+        }
+      }
+
+      const mini = { ...INPUT, height: '26px', fontSize: '12px' }
+
+      return h('div', {
+        style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '2px' },
+        onKeyDown: event => {
+          if (event.key === 'Escape') props.onCancel()
+        },
+      },
+      h('div', { style: { display: 'flex', gap: '8px' } },
+        h('input', { style: mini, placeholder: '使命', value: mission, onChange: event => setMission(event.target.value) }),
+        h('input', {
+          style: mini,
+          placeholder: '验收命令（留空 = 人工判定）',
+          value: acceptance,
+          onChange: event => setAcceptance(event.target.value),
+        })),
+      h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+        h('select', { style: { ...mini, flex: '0 0 128px', colorScheme: 'light dark' }, value: minutes, onChange: event => setMinutes(event.target.value) },
+          h('option', { value: STAY }, '时长：不变'),
+          h('option', { value: '0' }, '再给 ∞'),
+          h('option', { value: '30' }, '再给 30 分钟'),
+          h('option', { value: '60' }, '再给 1 小时'),
+          h('option', { value: '120' }, '再给 2 小时')),
+        h('select', { style: { ...mini, flex: '0 0 116px', colorScheme: 'light dark' }, value: iterations, onChange: event => setIterations(event.target.value) },
+          h('option', { value: STAY }, '轮数：不变'),
+          h('option', { value: '0' }, '∞'),
+          h('option', { value: '3' }, '3'),
+          h('option', { value: '6' }, '6'),
+          h('option', { value: '12' }, '12'),
+          h('option', { value: '24' }, '24')),
+        h('span', { style: { flex: '1 1 auto' } }),
+        h('button', { type: 'button', style: { ...TEXT_BUTTON, height: '26px', padding: '0 8px', fontSize: '12px' }, onClick: props.onCancel }, '取消'),
+        h('button', {
+          type: 'button',
+          style: { ...PRIMARY_BUTTON, height: '26px', padding: '0 10px', fontSize: '12px', opacity: pending ? 0.6 : 1 },
+          disabled: pending,
+          onClick: () => { void submit() },
+        }, pending ? '保存中…' : '保存')),
+      error === null ? null : h('div', {
+        style: { fontSize: '12px', lineHeight: '16px', color: 'var(--dsw-alias-state-error-primary)' },
+      }, error))
+    }
+
     /** The dock card itself. */
     function GoalLoopDock(props) {
       const [tick, setTick] = React.useState(0)
       const [pending, setPending] = React.useState(null)
       const [error, setError] = React.useState(null)
       const [handoff, setHandoff] = React.useState(false)
+      const [editing, setEditing] = React.useState(false)
       const open = useFormOpen()
       const status = useStatus(props.sessionId, tick)
 
@@ -601,7 +688,8 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const expanded = handoff && status.goto !== null
+      const canEdit = status.status !== 'done'
+      const expanded = (handoff && status.goto !== null) || editing
 
       return h('div', { style: DOCK, 'data-goal-loop': status.loopId },
         h('div', {
@@ -619,6 +707,11 @@ window.__ModuleLoader__.load({
           }, error === null ? detail : error),
           trailing === null ? null : h('span', { style: TRAILING }, trailing),
           h('span', { style: ACTIONS },
+            canEdit ? h(IconButton, {
+              label: '编辑：使命 / 验收命令 / 时长 / 轮数',
+              disabled: pending !== null,
+              onClick: () => setEditing(value => !value),
+            }, h(GearGlyph)) : null,
             status.goto === null ? null : h(IconButton, {
               label: '交入下一个目标',
               disabled: pending !== null,
@@ -639,11 +732,20 @@ window.__ModuleLoader__.load({
               disabled: pending !== null,
               onClick: () => { void run('clear') },
             }, h(TrashGlyph)) : null)),
-        expanded ? h(NextForm, {
-          sessionId: props.sessionId,
-          onDone: () => { setHandoff(false); setTick(value => value + 1) },
-          onCancel: () => setHandoff(false),
-        }) : null))
+        editing
+          ? h(EditForm, {
+            sessionId: props.sessionId,
+            status,
+            onDone: () => { setEditing(false); setTick(value => value + 1) },
+            onCancel: () => setEditing(false),
+          })
+          : handoff && status.goto !== null
+            ? h(NextForm, {
+              sessionId: props.sessionId,
+              onDone: () => { setHandoff(false); setTick(value => value + 1) },
+              onCancel: () => setHandoff(false),
+            })
+            : null))
     }
 
     return {

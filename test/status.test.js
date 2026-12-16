@@ -29,7 +29,7 @@ test('another session never reads this loop', () => {
 })
 
 test('projects iteration, lease, and goal state', () => {
-  const goal = { id: 'g2', phase: 'active', activation: 'armed', roundsStarted: 4, maxGoalRounds: 256 }
+  const goal = { id: 'g2', objective: 'second', phase: 'active', activation: 'armed', roundsStarted: 4, maxGoalRounds: 256 }
   const status = buildStatus({ state: loop(), goal, sessionId: 'session-1', now: 60_000 })
 
   assert.equal(status.active, true)
@@ -37,11 +37,23 @@ test('projects iteration, lease, and goal state', () => {
   assert.deepEqual(status.iteration, {
     index: 2,
     total: 3,
-    current: { index: 2, objective: 'second', status: 'running', verification: null },
+    current: {
+      index: 2,
+      objective: 'second',
+      acceptance: { kind: 'manual' },
+      status: 'running',
+      verification: null,
+    },
   })
   assert.equal(status.lease.remainingMs, 541_000)
   assert.equal(status.lease.expired, false)
-  assert.deepEqual(status.goal, { phase: 'active', activation: 'armed', roundsStarted: 4, maxGoalRounds: 256 })
+  assert.deepEqual(status.goal, {
+    objective: 'second',
+    phase: 'active',
+    activation: 'armed',
+    roundsStarted: 4,
+    maxGoalRounds: 256,
+  })
   assert.equal(status.goto, null)
 })
 

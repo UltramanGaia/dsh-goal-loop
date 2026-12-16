@@ -598,6 +598,62 @@ export function apply(ctx) {
   }
 
   /**
+   * Edit the loop's own knobs while it runs: mission, the open iteration's
+   * acceptance check, and the lease. The goal's own objective is edited through
+   * the goal surface, which owns that field.
+   * @param {string} cwd - working directory.
+   * @param {object|null} state - current record.
+   * @param {object} agent - live agent.
+   * @param {object} control - controller seam.
+   * @param {object} body - request fields.
+   * @returns {{kind: string, text: string}} result.
+   */
+  function updateLoop(cwd, state, agent, control, body) {
+    if (state === null) return { kind: 'error', text: 'No loop is recorded here.' }
+    if (state.sessionId !== control.sessionIdOf(agent)) {
+      return { kind: 'error', text: 'This loop belongs to another session in this working directory.' }
+    }
+    if (state.status === 'done') return { kind: 'error', text: 'This loop already finished.' }
+
+    const changed = []
+    if (typeof body.mission === 'string') {
+      const mission = body.mission.trim()
+      if (mission.length === 0) return { kind: 'error', text: 'The mission cannot be empty.' }
+      state.mission = mission
+      changed.push('mission')
+    }
+    if (typeof body.acceptance === 'string') {
+      const iteration = state.iterations.at(-1)
+      if (iteration === undefined || iteration.status !== 'running') {
+        return { kind: 'error', text: 'No running iteration has an acceptance check to edit.' }
+      }
+      const command = body.acceptance.trim()
+      iteration.acceptance = command.length === 0 ? { kind: 'manual' } : { kind: 'command', command }
+      changed.push('acceptance')
+    }
+    if (body.minutes !== undefined) {
+      const minutes = Math.round(Number(body.minutes))
+      if (!Number.isFinite(minutes) || minutes < 0) return { kind: 'error', text: 'minutes must be 0 or a positive number.' }
+      state.lease.until = minutes === 0 ? 0 : Date.now() + Math.min(600, minutes) * 60_000
+      changed.push('lease')
+    }
+    if (body.iterations !== undefined) {
+      const iterations = Math.round(Number(body.iterations))
+      if (!Number.isInteger(iterations) || iterations < 0) {
+        return { kind: 'error', text: 'iterations must be 0 or a positive integer.' }
+      }
+      state.lease.maxIterations = iterations
+      changed.push('iterations')
+    }
+    if (changed.length === 0) return { kind: 'error', text: 'Nothing to change.' }
+
+    appendJournal(cwd, { kind: 'update', fields: changed })
+    control.writeLoop(cwd, state)
+    control.requestTick(agent)
+    return { kind: 'success', text: `Updated ${changed.join(', ')}.` }
+  }
+
+  /**
    * Forget one finished loop record so its card disappears.
    * @param {string} cwd - working directory.
    * @param {object|null} state - current record.
@@ -668,8 +724,10 @@ export function apply(ctx) {
           ? stopLoop(ctx, control, agent, cwd)
           : body.action === 'clear'
             ? clearLoop(cwd, state, agent, control)
-            : body.action === 'start'
-              ? startLoopForm(ctx, control, agent, cwd, body)
+            : body.action === 'update'
+              ? updateLoop(cwd, state, agent, control, body)
+              : body.action === 'start'
+                ? startLoopForm(ctx, control, agent, cwd, body)
               : body.action === 'next'
                 ? nextLoopForm(ctx, control, agent, cwd, body)
                 : { kind: 'error', text: `unknown action "${String(body.action)}"` }

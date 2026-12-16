@@ -452,6 +452,9 @@ client 半用 `conversation.composer.dock` 的 session 标准 props 拿到 `sess
 - 交互：启动靠表单（`conversation.input.left` 的触发按钮 + 卡片栈里的表单），
   升级时卡片就地展开「交入下一个目标」一行（铅笔按钮），不必再回命令行。
   卡片正文显示**当前目标**而不是 `active/armed` 这类内部状态，诊断信息挪进 tooltip。
+- 运行中编辑：`POST` 的 `update` 动作改 `mission`、当前迭代的 `acceptance`、`lease.until`（"再给 N 分钟"）、
+  `maxIterations`；空编辑拒绝。字段归属是刻意的——**目标文本属于 goal，循环旋钮属于 loop**，
+  避免与 Goal 卡片的 inline editor 抢同一个 CAS 字段。
 - 外观：与 `dsh-client-ui-goal` 同槽位、同卡片几何（`--dsh-composer-*` 计算宽度、`--dsw-specific-menu` 底、`--dsw-elevation-panel` 阴影、`--dsw-radius-md` 圆角、36px 高、13/24 字），
   使 Todo / Goal / Goal loop / Queue 四张卡读作一族。第一版误挂在 `conversation.composer.dock`，那是输入框内部的 dock 区，不是卡片栈。
 

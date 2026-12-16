@@ -41,6 +41,7 @@ export function buildStatus({ state, goal, sessionId, now }) {
         : {
           index: current.index,
           objective: current.objective,
+          acceptance: current.acceptance ?? null,
           status: current.status,
           verification: current.verification ?? null,
         },
@@ -53,6 +54,7 @@ export function buildStatus({ state, goal, sessionId, now }) {
     goal: goal === null || goal === undefined
       ? null
       : {
+        objective: goal.objective,
         phase: goal.phase,
         activation: goal.activation,
         roundsStarted: goal.roundsStarted,
