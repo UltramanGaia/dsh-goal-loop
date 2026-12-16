@@ -367,8 +367,7 @@ window.__ModuleLoader__.load({
       return h('div', { style: { ...DOCK } },
         h('div', { style: { ...BAR, height: 'auto', flexDirection: 'column', alignItems: 'stretch', padding: '10px 12px', gap: '8px' } },
           h('div', { style: { ...FIELD_ROW } },
-            h('span', { style: { ...LABEL, flex: '1 1 auto' } }, '启动目标循环'),
-            h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '到点自动停')),
+            h('span', { style: { ...LABEL, flex: '1 1 auto' } }, '启动目标循环')),
           h('div', { style: FIELD_ROW },
             h('span', { style: FIELD_LABEL }, '任务'),
             h('input', {
@@ -406,7 +405,7 @@ window.__ModuleLoader__.load({
             h('option', { value: '60' }, '1 小时'),
             h('option', { value: '120' }, '2 小时'),
             h('option', { value: '240' }, '4 小时'),
-            h('option', { value: '0' }, '∞ 不限制')),
+            h('option', { value: '0' }, '∞')),
             h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '最多轮数'),
             h('select', {
               style: NUMBER,
@@ -417,7 +416,7 @@ window.__ModuleLoader__.load({
             h('option', { value: '6' }, '6'),
             h('option', { value: '12' }, '12'),
             h('option', { value: '24' }, '24'),
-            h('option', { value: '0' }, '∞ 不限')),
+            h('option', { value: '0' }, '∞')),
             h('span', { style: { flex: '1 1 auto' } }),
             h('button', {
               type: 'button',
