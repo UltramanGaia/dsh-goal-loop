@@ -69,6 +69,59 @@ v2（部分实现）：**状态条**——composer 上方的卡片栈里（Todo 
 - **需要你时**变橙，并多出三个动作：铅笔（就地交入下一个目标）、▶ 继续、■ 停止；已结束的记录可以 🗑 清除。
 - 数据每 3 秒从认证过的 `/goal-loop/status` 读一次；按钮走同一路由的 POST。
 
+<!-- goal-loop:journal-contract:start -->
+## 账本格式
+
+账本在 `<工作区>/.goal-loop/journal.ndjson`，一行一条 JSON 记录，只追加。字段分两组：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `at` | number | 写入时刻，epoch 毫秒 |
+| `loopId` | string | 拥有这条记录的循环 id，必填 |
+| `kind` | string | 记录类型 |
+
+按 `kind` 出现的附加字段：
+
+| 字段 | 出现于 | 说明 |
+| --- | --- | --- |
+| `mission` | `start` `update` | 任务文本 |
+| `maxIterations` | `start` | 创建时的轮数上限，`0` 表示不限 |
+| `until` | `start` | 授权截止时刻，`0` 表示不限期 |
+| `goalId` | `start` `create` `resume` `clear` | 关联的 goal |
+| `objective` | `create` | 这一单的目标 |
+| `acceptance` | `create` | 验收方式 `{kind, command?}` |
+| `source` | `create` | `planner` 表示由规划器开出 |
+| `iteration` | `verify` | 第几轮迭代 |
+| `result` | `verify` | `pass` / `fail` / `manual` |
+| `evidence` | `verify` | 验收证据（退出码、命令、输出尾部） |
+| `reasonCode` | `stop` `escalate` | 稳定原因码 |
+| `message` | `stop` | 人类可读说明 |
+| `fields` | `update` | 本次改了哪些旋钮 |
+| `detail` | `escalate` | 失败细节 |
+| `question` | `escalate` | 需要人回答什么 |
+| `rationale` | `done` `escalate` | 规划器给出的理由 |
+| `retry` | `awaiting-objective` | 是否是验收失败后的重试 |
+| `planner` | `awaiting-objective` | 当时规划器是否可用 |
+
+### 读取行为
+
+```json
+{
+  "order": "file-order",
+  "damagedLines": "skip-and-count",
+  "legacyLoopId": null,
+  "fields": ["at", "loopId", "kind"],
+  "optionalFields": ["mission", "maxIterations", "until", "goalId", "objective", "acceptance", "source", "iteration", "result", "evidence", "reasonCode", "message", "fields", "detail", "question", "rationale", "retry", "planner"],
+  "kinds": ["start", "create", "verify", "stop", "resume", "clear", "escalate", "done", "update", "awaiting-objective"]
+}
+```
+
+- **顺序**：读取顺序就是文件顺序，不重排。
+- **损坏行**：不是合法 JSON 对象的行会计入 `damaged` 并跳过，不抛异常；空行不算损坏。
+- **历史记录**：没有 `loopId` 的旧记录保留为 `loopId: null`，不会被重新归属给后来读取它的循环。
+- **半行修复**：文件末尾缺换行时，追加前先补一个，避免崩溃留下的残片吞掉下一条记录。
+<!-- goal-loop:journal-contract:end -->
+
 ## 测试
 
 ```
