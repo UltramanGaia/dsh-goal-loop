@@ -116,6 +116,11 @@ export function removeState(cwd) {
  * @returns {void}
  */
 export function appendJournal(cwd, entry) {
+  // Provenance is not optional: several loops share one journal file, so a line
+  // without its owner could not be attributed by any later reader.
+  if (typeof entry?.loopId !== 'string' || entry.loopId.length === 0) {
+    throw new StateError('journal entries require a loopId')
+  }
   mkdirSync(loopDir(cwd), { recursive: true })
   const line = `${JSON.stringify({ at: Date.now(), ...entry })}\n`
   const fd = openSync(journalFile(cwd), 'a')

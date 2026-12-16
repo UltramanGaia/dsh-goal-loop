@@ -471,6 +471,7 @@ client 半用 `conversation.composer.dock` 的 session 标准 props 拿到 `sess
 | 预算 | 决策表开头统一判定 | 迭代关闭时计数器才前进，所以 `planNext` 在规划前**重新执行一次预算闸门**，否则会多开一张单 |
 | 验收 | `command` / `assert` / `manual` | `assert` 并入 `command`；实际只有两种，少一套没人写的 DSL |
 | 规划请求 | 未规定 | `maxTokens` 必须放进 `prepareCall` 的 config：服务端会拒绝与已解析 config 不一致的 stream |
+| 账本归属 | 未规定 | 每条 journal 记录都带 `loopId`，缺失即拒绝写入；`start` 开出的第一单也补一条 `create`，使 `start/create/verify/stop` 四类记录在任意入口下都齐全 |
 
 测试：`node --test`，38 项，覆盖决策表全部 17 行、状态原子写与校验、规划器提示词与 JSON 契约、
 以及真实 `apply()` 的事件接线（跨 session 隔离、自动规划推进、非法规划停机、失败预算与租约上限）。

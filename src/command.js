@@ -281,7 +281,12 @@ function start(ctx, control, { agent, cwd, args, flags, state }) {
   nextState.pendingPlan = false
   nextState.status = 'running'
 
-  appendJournal(cwd, { kind: 'start', mission, maxIterations, until: nextState.lease.until, goalId: opened?.id ?? null })
+  appendJournal(cwd, { loopId: nextState.loopId, kind: 'start', mission, maxIterations, until: nextState.lease.until, goalId: opened?.id ?? null })
+  if (goal === null || goal.phase === 'complete') {
+    // The goal opened by this command gets its own record, so every goal in the
+    // journal has a `create` line whether it came from start, next, or the planner.
+    appendJournal(cwd, { loopId: nextState.loopId, kind: 'create', goalId: opened.id, objective: opened.objective, acceptance })
+  }
   control.writeLoop(cwd, nextState)
   control.requestTick(agent)
 
@@ -351,7 +356,7 @@ function next(ctx, control, { agent, cwd, args, flags, state }) {
   state.pendingPlan = false
   state.escalation = null
   state.stop = null
-  appendJournal(cwd, { kind: 'create', goalId: created.id, objective, acceptance: state.iterations.at(-1).acceptance })
+  appendJournal(cwd, { loopId: state.loopId, kind: 'create', goalId: created.id, objective, acceptance: state.iterations.at(-1).acceptance })
   control.writeLoop(cwd, state)
   control.requestTick(agent)
 
@@ -456,7 +461,7 @@ export function stopLoop(ctx, control, agent, cwd) {
   } catch {
     // A missing live goal needs no disarm.
   }
-  appendJournal(cwd, { kind: 'stop', reasonCode: 'human-stop' })
+  appendJournal(cwd, { loopId: state.loopId, kind: 'stop', reasonCode: 'human-stop' })
   control.writeLoop(cwd, state)
   return {
     kind: 'success',
@@ -494,7 +499,7 @@ export function resumeLoop(ctx, control, agent, cwd) {
   state.status = 'running'
   state.escalation = null
   state.stop = null
-  appendJournal(cwd, { kind: 'resume', goalId: goal?.id ?? null })
+  appendJournal(cwd, { loopId: state.loopId, kind: 'resume', goalId: goal?.id ?? null })
   control.writeLoop(cwd, state)
   control.requestTick(agent)
   return {

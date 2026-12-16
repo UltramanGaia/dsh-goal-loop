@@ -94,8 +94,8 @@ test('rejects unsupported versions and malformed records', () => {
 test('journal entries are append-only, durable, and ordered', () => {
   const cwd = workspace()
   try {
-    appendJournal(cwd, { kind: 'start', mission: 'm' })
-    appendJournal(cwd, { kind: 'create', goalId: 'g1' })
+    appendJournal(cwd, { loopId: 'loop-1', kind: 'start', mission: 'm' })
+    appendJournal(cwd, { loopId: 'loop-1', kind: 'create', goalId: 'g1' })
     const lines = readFileSync(journalFile(cwd), 'utf8').trim().split('\n')
     assert.equal(lines.length, 2)
     assert.equal(JSON.parse(lines[0]).kind, 'start')

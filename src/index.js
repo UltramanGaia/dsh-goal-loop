@@ -243,7 +243,7 @@ export function apply(ctx) {
       case 'escalate': {
         state.status = 'escalated'
         state.escalation = { reasonCode: action.reasonCode, question: action.question, at: Date.now() }
-        appendJournal(cwd, { kind: 'escalate', reasonCode: action.reasonCode, question: action.question })
+        appendJournal(cwd, { loopId: state.loopId, kind: 'escalate', reasonCode: action.reasonCode, question: action.question })
         writeLoop(cwd, state)
         return
       }
@@ -259,7 +259,7 @@ export function apply(ctx) {
         const outcome = await runAcceptance(iteration.acceptance, cwd)
         iteration.verification = outcome.result
         iteration.evidence = outcome.evidence
-        appendJournal(cwd, { kind: 'verify', iteration: iteration.index, result: outcome.result, evidence: outcome.evidence })
+        appendJournal(cwd, { loopId: state.loopId, kind: 'verify', iteration: iteration.index, result: outcome.result, evidence: outcome.evidence })
         writeLoop(cwd, state)
         requestTick(agent)
         return
@@ -276,7 +276,7 @@ export function apply(ctx) {
         if (goal === null) return
         try {
           ctx.goals.resume(agent, { id: goal.id, revision: goal.revision })
-          appendJournal(cwd, { kind: 'resume', goalId: goal.id })
+          appendJournal(cwd, { loopId: state.loopId, kind: 'resume', goalId: goal.id })
         } catch (error) {
           ctx.logger.warn(`goal-loop: cannot resume goal "${goal.id}": ${render(error)}`)
         }
@@ -287,7 +287,7 @@ export function apply(ctx) {
         if (goal === null) return
         try {
           ctx.goals.clear(agent, { id: goal.id, revision: goal.revision })
-          appendJournal(cwd, { kind: 'clear', goalId: goal.id })
+          appendJournal(cwd, { loopId: state.loopId, kind: 'clear', goalId: goal.id })
         } catch (error) {
           ctx.logger.warn(`goal-loop: cannot clear goal "${goal.id}": ${render(error)}`)
         }
@@ -316,7 +316,7 @@ export function apply(ctx) {
     state.stop = { reasonCode, message, at: Date.now() }
     state.escalation = null
     state.pendingPlan = false
-    appendJournal(cwd, { kind: 'stop', reasonCode, message })
+    appendJournal(cwd, { loopId: state.loopId, kind: 'stop', reasonCode, message })
     writeLoop(cwd, state)
   }
 
@@ -369,7 +369,7 @@ export function apply(ctx) {
         question: `The planner could not produce a valid plan (${render(error)}). Hand in the next objective, or resume after fixing the model route.`,
         at: Date.now(),
       }
-      appendJournal(cwd, { kind: 'escalate', reasonCode: 'planner-failed', detail: render(error) })
+      appendJournal(cwd, { loopId: state.loopId, kind: 'escalate', reasonCode: 'planner-failed', detail: render(error) })
       writeLoop(cwd, state)
       return
     }
@@ -379,7 +379,7 @@ export function apply(ctx) {
       state.pendingPlan = false
       state.escalation = null
       state.stop = { reasonCode: 'mission-done', message: plan.rationale ?? 'The planner judged the mission complete.', at: Date.now() }
-      appendJournal(cwd, { kind: 'done', rationale: plan.rationale ?? null })
+      appendJournal(cwd, { loopId: state.loopId, kind: 'done', rationale: plan.rationale ?? null })
       writeLoop(cwd, state)
       return
     }
@@ -392,7 +392,7 @@ export function apply(ctx) {
         question: plan.rationale ?? 'The planner recommended stopping. Continue with a new objective, or close the loop.',
         at: Date.now(),
       }
-      appendJournal(cwd, { kind: 'escalate', reasonCode: 'planner-gave-up', rationale: plan.rationale ?? null })
+      appendJournal(cwd, { loopId: state.loopId, kind: 'escalate', reasonCode: 'planner-gave-up', rationale: plan.rationale ?? null })
       writeLoop(cwd, state)
       return
     }
@@ -408,7 +408,7 @@ export function apply(ctx) {
         question: `The planned goal could not be created (${render(error)}). Inspect the goal slot, then hand in an objective.`,
         at: Date.now(),
       }
-      appendJournal(cwd, { kind: 'escalate', reasonCode: 'create-rejected', detail: render(error) })
+      appendJournal(cwd, { loopId: state.loopId, kind: 'escalate', reasonCode: 'create-rejected', detail: render(error) })
       writeLoop(cwd, state)
       return
     }
@@ -429,6 +429,7 @@ export function apply(ctx) {
     state.escalation = null
     state.stop = null
     appendJournal(cwd, {
+      loopId: state.loopId,
       kind: 'create',
       source: 'planner',
       goalId: created.id,
@@ -464,7 +465,7 @@ export function apply(ctx) {
           : 'The iteration is accepted, and no planner route is available. Hand in the next objective.',
         at: Date.now(),
       }
-    appendJournal(cwd, { kind: 'awaiting-objective', retry, planner: plannerAvailable })
+    appendJournal(cwd, { loopId: state.loopId, kind: 'awaiting-objective', retry, planner: plannerAvailable })
     writeLoop(cwd, state)
   }
 
@@ -539,7 +540,7 @@ export function apply(ctx) {
       question: 'The harness restarted while this loop was running. Continue with /goal-loop resume, or hand in the next objective with /goal-loop next.',
       at: Date.now(),
     }
-    appendJournal(cwd, { kind: 'escalate', reasonCode: 'restart' })
+    appendJournal(cwd, { loopId: state.loopId, kind: 'escalate', reasonCode: 'restart' })
     writeLoop(cwd, state)
   }
 
@@ -647,7 +648,7 @@ export function apply(ctx) {
     }
     if (changed.length === 0) return { kind: 'error', text: 'Nothing to change.' }
 
-    appendJournal(cwd, { kind: 'update', fields: changed })
+    appendJournal(cwd, { loopId: state.loopId, kind: 'update', fields: changed })
     control.writeLoop(cwd, state)
     control.requestTick(agent)
     return { kind: 'success', text: `Updated ${changed.join(', ')}.` }
