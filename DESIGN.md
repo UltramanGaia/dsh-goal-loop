@@ -473,6 +473,7 @@ client 半用 `conversation.composer.dock` 的 session 标准 props 拿到 `sess
 | 规划请求 | 未规定 | `maxTokens` 必须放进 `prepareCall` 的 config：服务端会拒绝与已解析 config 不一致的 stream |
 | 账本归属 | 未规定 | 每条 journal 记录都带 `loopId`，缺失即拒绝写入；`start` 开出的第一单也补一条 `create`，使 `start/create/verify/stop` 四类记录在任意入口下都齐全 |
 | 账本文档 | 未规定 | README 的「账本格式」一节由 `test/docs.test.js` 守着：字段表、`kind` 表与 JSON 契约三者必须一致，实际写入的字段既不能多也不能少；`damagedLines` / `legacyLoopId` / `order` 三条行为描述会被逐条断言 |
+| 轨迹重放 | v2 才提"journal 聚合" | `src/trace.js`：`traceLoop(entries, loopId)` 纯函数重放，输出有序 `timeline`、逐轮迭代（`closed` / `verification` / `evidence`），无 `stop` 也没有 `done` 的轨迹标记为 `unfinished`；孤儿 `verify` 不凭空造迭代 |
 | 账本读取 | 未规定 | `readJournal()` 的契约：顺序 = 文件顺序；非 JSON 对象的行计入 `damaged` 并跳过（不抛）；没有 `loopId` 的历史记录保留为 `loopId: null`，**不**重新归属；追加前若末尾缺换行先补一个，避免崩溃留下的半行吞掉下一条 |
 
 测试：`node --test`，38 项，覆盖决策表全部 17 行、状态原子写与校验、规划器提示词与 JSON 契约、

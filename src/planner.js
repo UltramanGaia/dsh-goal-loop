@@ -35,6 +35,7 @@ const SYSTEM_PROMPT = [
   'Rules:',
   '- Propose exactly one next objective, small enough to finish in one goal of a few rounds.',
   '- Prefer an objective whose result an executable command can verify, and give that command in acceptance.command.',
+  '- The acceptance command must exit non-zero when the objective is not met. Never pipe it through tail, head, or grep in a way that lets the last pipeline stage hide a failure.',
   '- Use "retry" only when the same objective should be attempted again after a failed check; make it narrower.',
   '- Use "done" only when the mission is complete, and "give-up" when continuing would be wrong.',
   '- Never propose destructive or irreversible actions (publishing, deleting outside the workspace, pushing, spending money).',
