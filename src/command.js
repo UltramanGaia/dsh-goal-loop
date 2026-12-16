@@ -250,7 +250,30 @@ function start(ctx, control, { agent, cwd, args, flags, state }) {
   })
   const acceptance = acceptanceOf(flags.accept)
   const goal = currentGoal(ctx, agent)
+  const explicitObjective = typeof flags.next === 'string' && flags.next.trim().length > 0
   let opened = goal
+
+  // With a planner available, phase one is the planner's call: the mission says
+  // where to go, it decides what the first step is.
+  if (!explicitObjective && (goal === null || goal.phase === 'complete')
+    && typeof control.plannerAvailable === 'function' && control.plannerAvailable()) {
+    nextState.pendingPlan = true
+    nextState.status = 'running'
+    appendJournal(cwd, {
+      loopId: nextState.loopId,
+      kind: 'start',
+      mission,
+      maxIterations,
+      until: nextState.lease.until,
+      goalId: null,
+    })
+    control.writeLoop(cwd, nextState)
+    control.requestTick(agent)
+    return {
+      kind: 'success',
+      text: `Loop authorized for ${Math.round(untilMs / 60000)} min. The planner is choosing the first phase objective.`,
+    }
+  }
 
   if (goal !== null && goal.phase !== 'complete') {
     nextState.iterations.push({

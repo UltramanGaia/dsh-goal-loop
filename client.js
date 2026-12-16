@@ -130,19 +130,6 @@ window.__ModuleLoader__.load({
       }, children)
     }
 
-    /** Close glyph. */
-    function CrossGlyph() {
-      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', 'aria-hidden': true, style: { display: 'block' } },
-        h('path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }))
-    }
-
-    /** Gear glyph for mid-flight editing. */
-    function GearGlyph() {
-      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
-        h('path', { d: 'M6.9 2.2h2.2l.4 1.6 1.3.8 1.6-.4 1.1 1.9-1.2 1.1v1.5l1.2 1.1-1.1 1.9-1.6-.4-1.3.8-.4 1.6H6.9l-.4-1.6-1.3-.8-1.6.4L2.5 9.8l1.2-1.1V7.2L2.5 6.1l1.1-1.9 1.6.4 1.3-.8z' }),
-        h('circle', { cx: '8', cy: '8', r: '1.7' }))
-    }
-
     /** Pencil glyph for the hand-off form. */
     function PencilGlyph() {
       return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
@@ -203,26 +190,6 @@ window.__ModuleLoader__.load({
     function trailingOf(status) {
       if (status.status !== 'running' || status.goto !== null) return null
       return remaining(status)
-    }
-
-    let formOpen = false
-    const formListeners = new Set()
-
-    /** Open or close the start form for every mounted surface. */
-    function setFormOpen(next) {
-      formOpen = next
-      for (const listener of formListeners) listener()
-    }
-
-    /** Subscribe to the shared form-open flag. */
-    function useFormOpen() {
-      const [open, setOpen] = React.useState(formOpen)
-      React.useEffect(() => {
-        const listener = () => setOpen(formOpen)
-        formListeners.add(listener)
-        return () => { formListeners.delete(listener) }
-      }, [])
-      return open
     }
 
     /** The small loop glyph, drawn in the leading tone colour. */
@@ -294,12 +261,6 @@ window.__ModuleLoader__.load({
 
 
     const FIELD_ROW = { display: 'flex', alignItems: 'center', gap: '10px' }
-    const FIELD_LABEL = {
-      flex: '0 0 62px',
-      fontSize: '12px',
-      lineHeight: '20px',
-      color: 'var(--dsw-alias-label-secondary)',
-    }
     const INPUT = {
       boxSizing: 'border-box',
       flex: '1 1 auto',
@@ -315,7 +276,6 @@ window.__ModuleLoader__.load({
       font: 'inherit',
       outline: 'none',
     }
-    const SELECT = { ...INPUT, flex: '0 0 96px', colorScheme: 'light dark' }
     const NUMBER = { ...INPUT, flex: '0 0 72px', colorScheme: 'light dark' }
     const TEXT_BUTTON = {
       boxSizing: 'border-box',
@@ -335,240 +295,6 @@ window.__ModuleLoader__.load({
       color: 'var(--dsw-alias-bg-base)',
       fontWeight: 500,
     }
-
-    const EMPTY_FORM = { mission: '', objective: '', acceptance: '', minutes: 0, iterations: 0 }
-
-    /** The start form: one box for the common case, the rest behind 更多选项. */
-    function GoalLoopForm(props) {
-      const [form, setForm] = React.useState(EMPTY_FORM)
-      const [advanced, setAdvanced] = React.useState(false)
-      const [error, setError] = React.useState(null)
-      const [pending, setPending] = React.useState(false)
-
-      const update = (key, value) => setForm(current => ({ ...current, [key]: value }))
-      const canStart = form.mission.trim().length > 0 && !pending
-
-      async function submit() {
-        if (!canStart) return
-        setPending(true)
-        setError(null)
-        try {
-          const response = await fetch('/goal-loop/status', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              session: String(props.sessionId),
-              action: 'start',
-              mission: form.mission,
-              // The loop derives the first objective from the mission and the
-              // check from the repository; neither is a thing the user states.
-              objective: '',
-              acceptance: '',
-              autoAcceptance: true,
-              minutes: form.minutes,
-              iterations: form.iterations,
-            }),
-          })
-          const payload = await response.json().catch(() => null)
-          if (response.ok && payload !== null && payload.ok === true) {
-            setForm(EMPTY_FORM)
-            setFormOpen(false)
-          } else {
-            setError(payload !== null && typeof payload.text === 'string' ? payload.text : `HTTP ${response.status}`)
-          }
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : String(failure))
-        } finally {
-          setPending(false)
-        }
-      }
-
-      const quiet = {
-        ...TEXT_BUTTON,
-        border: 'none',
-        background: 'transparent',
-        color: 'var(--dsw-alias-label-secondary)',
-        padding: '0 6px',
-      }
-
-      return h('div', {
-        style: { ...DOCK },
-        onKeyDown: event => { if (event.key === 'Escape') setFormOpen(false) },
-      },
-      h('div', {
-        style: {
-          ...BAR,
-          height: 'auto',
-          flexDirection: 'column',
-          alignItems: 'stretch',
-          padding: '8px 8px 8px 12px',
-          gap: '8px',
-        },
-      },
-      h('div', { style: { ...FIELD_ROW } },
-        h('span', { style: { ...LABEL, flex: '1 1 auto' } }, '启动目标循环'),
-        h(IconButton, { label: '关闭', onClick: () => setFormOpen(false) }, h(CrossGlyph))),
-      h('input', {
-        style: INPUT,
-        placeholder: '要达成什么？回车开始',
-        autoFocus: true,
-        value: form.mission,
-        onChange: event => update('mission', event.target.value),
-        onKeyDown: event => { if (event.key === 'Enter') void submit() },
-      }),
-      advanced ? h('div', { style: FIELD_ROW },
-        h('span', { style: FIELD_LABEL }, '时长'),
-        h('select', {
-          style: SELECT,
-          value: String(form.minutes),
-          onChange: event => update('minutes', Number(event.target.value)),
-        },
-        h('option', { value: '30' }, '30 分钟'),
-        h('option', { value: '60' }, '1 小时'),
-        h('option', { value: '120' }, '2 小时'),
-        h('option', { value: '240' }, '4 小时'),
-        h('option', { value: '0' }, '∞')),
-        h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '最多轮数'),
-        h('select', {
-          style: NUMBER,
-          value: String(form.iterations),
-          onChange: event => update('iterations', Number(event.target.value)),
-        },
-        h('option', { value: '3' }, '3'),
-        h('option', { value: '6' }, '6'),
-        h('option', { value: '12' }, '12'),
-        h('option', { value: '24' }, '24'),
-        h('option', { value: '0' }, '∞'))) : null,
-      h('div', { style: { ...FIELD_ROW } },
-        h('button', {
-          type: 'button',
-          style: quiet,
-          onClick: () => setAdvanced(value => !value),
-        }, advanced ? '收起选项' : '更多选项'),
-        h('span', { style: { flex: '1 1 auto' } }),
-        h('button', { type: 'button', style: TEXT_BUTTON, onClick: () => setFormOpen(false) }, '取消'),
-        h('button', {
-          type: 'button',
-          style: {
-            ...PRIMARY_BUTTON,
-            opacity: canStart ? 1 : 0.4,
-            cursor: canStart ? 'pointer' : 'default',
-          },
-          disabled: !canStart,
-          onClick: () => { void submit() },
-        }, pending ? '启动中…' : '开始')),
-      error === null ? null : h('div', {
-        style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)' },
-      }, error)))
-    }
-
-    /** Composer tool-row trigger for the start form. */
-    function GoalLoopTrigger(props) {
-      const open = useFormOpen()
-      const [hovered, setHovered] = React.useState(false)
-      const active = hovered || open
-      return h('button', {
-        type: 'button',
-        title: open ? '收起启动表单' : '启动目标循环',
-        'aria-label': '启动目标循环',
-        'aria-pressed': open,
-        onClick: () => setFormOpen(!open),
-        onMouseEnter: () => setHovered(true),
-        onMouseLeave: () => setHovered(false),
-        style: {
-          boxSizing: 'border-box',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          width: '28px',
-          height: '28px',
-          padding: 0,
-          border: 0,
-          borderRadius: '999px',
-          background: active ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
-          color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
-          cursor: 'pointer',
-          flex: 'none',
-        },
-      }, h(LoopGlyph, { color: 'currentColor' }))
-    }
-
-
-    /** Inline hand-off, shown while the loop is waiting for a human. */
-    function NextForm(props) {
-      const [objective, setObjective] = React.useState('')
-      const [acceptance, setAcceptance] = React.useState('')
-      const [error, setError] = React.useState(null)
-      const [pending, setPending] = React.useState(false)
-
-      const canSubmit = objective.trim().length > 0 && !pending
-
-      async function submit() {
-        if (!canSubmit) return
-        setPending(true)
-        setError(null)
-        try {
-          const result = await act(props.sessionId, 'next', { objective, acceptance })
-          if (!result.ok) setError(result.text)
-          else {
-            setObjective('')
-            setAcceptance('')
-            props.onDone()
-          }
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : String(failure))
-        } finally {
-          setPending(false)
-        }
-      }
-
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '2px' } },
-        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
-          h('input', {
-            style: { ...INPUT, height: '26px', fontSize: '12px' },
-            placeholder: '下一个目标…',
-            value: objective,
-            autoFocus: true,
-            onChange: event => setObjective(event.target.value),
-            onKeyDown: event => {
-              if (event.key === 'Enter') void submit()
-              if (event.key === 'Escape') props.onCancel()
-            },
-          }),
-          h('input', {
-            style: { ...INPUT, height: '26px', fontSize: '12px', flex: '0 0 38%' },
-            placeholder: '验收命令（可选）',
-            value: acceptance,
-            onChange: event => setAcceptance(event.target.value),
-            onKeyDown: event => {
-              if (event.key === 'Enter') void submit()
-              if (event.key === 'Escape') props.onCancel()
-            },
-          }),
-          h('button', {
-            type: 'button',
-            style: {
-              ...PRIMARY_BUTTON,
-              height: '26px',
-              padding: '0 10px',
-              fontSize: '12px',
-              opacity: canSubmit ? 1 : 0.4,
-              cursor: canSubmit ? 'pointer' : 'default',
-            },
-            disabled: !canSubmit,
-            onClick: () => { void submit() },
-          }, pending ? '交单中…' : '交单'),
-          h('button', {
-            type: 'button',
-            style: { ...TEXT_BUTTON, height: '26px', padding: '0 8px', fontSize: '12px' },
-            onClick: props.onCancel,
-          }, '取消')),
-        error === null ? null : h('div', {
-          style: { fontSize: '12px', lineHeight: '16px', color: 'var(--dsw-alias-state-error-primary)' },
-        }, error))
-    }
-
 
     const STAY = '-1'
 
@@ -659,7 +385,6 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState(null)
       const [handoff, setHandoff] = React.useState(false)
       const [editing, setEditing] = React.useState(false)
-      const open = useFormOpen()
       const status = useStatus(props.sessionId, tick)
 
       // A new escalation starts collapsed; an answered one closes itself.
@@ -667,7 +392,6 @@ window.__ModuleLoader__.load({
         ? status.goto.reasonCode + '@' + String(status.iteration.index)
         : null
       React.useEffect(() => { setHandoff(false) }, [escalationAt])
-      if (open) return h(GoalLoopForm, { sessionId: props.sessionId })
       if (status === null || status.active !== true) return null
 
       const tone = toneOf(status)
@@ -770,11 +494,6 @@ window.__ModuleLoader__.load({
           id: 'goal-loop-status',
           order: 15,
         }, GoalLoopDock))
-        ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
-          name: 'conversation.input.left',
-          id: 'goal-loop-start',
-          order: 15,
-        }, GoalLoopTrigger))
       },
     }
   },

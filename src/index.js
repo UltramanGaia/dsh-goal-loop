@@ -14,7 +14,7 @@ import { promisify } from 'node:util'
 import { decide, LIMITS } from './decide.js'
 import { readFacts } from './facts.js'
 import { createPlanner, workspaceSnapshot } from './planner.js'
-import { appendJournal, loadState, removeState, saveState, toLoopView } from './state.js'
+import { appendJournal, loadState, newState, removeState, saveState, toLoopView } from './state.js'
 import { buildStatus } from './status.js'
 import { nextLoopForm, registerGoalLoopCommand, resumeLoop, startLoopForm, stopLoop } from './command.js'
 
@@ -586,6 +586,7 @@ export function apply(ctx) {
     readLoop,
     writeLoop,
     requestTick,
+    plannerAvailable: () => plannerFor().available,
     /** Ask the planner once without touching the goal slot. */
     planPreview: async (agent, cwd) => {
       const state = readLoop(cwd)
@@ -767,6 +768,90 @@ export function apply(ctx) {
       kind: 'exact',
       path: '/goal-loop/status',
       handler: serveStatus,
+    }))
+  }
+
+  // Model-facing entry point: after a plan-mode conversation the model states
+  // the mission itself. Authority mirrors the goal tools — a direct human turn
+  // on a top-level agent — so the loop cannot be started by the model alone.
+  const tools = ctx.get?.('tools')
+  if (tools !== undefined) {
+    ctx.effect(() => tools.register({
+      name: 'start_goal_loop',
+      description: [
+        'Start a supervising loop on a mission agreed with the user in conversation.',
+        'Use it only when the user has clearly asked for a long-running series of steps.',
+        'The loop proposes each phase objective itself and verifies it with an executable check.',
+      ].join(' '),
+      parameters: {
+        mission: {
+          type: 'string',
+          required: true,
+          description: 'The overall goal in one sentence, phrased as an outcome.',
+        },
+        max_iterations: {
+          type: 'integer',
+          description: 'Optional phase cap; omit for no cap.',
+        },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          // Value schemas reject `required` on scalar properties; the executor
+          // always returns all three, so the shape is enforced by construction.
+          properties: {
+            loopId: { type: 'string' },
+            mission: { type: 'string' },
+            status: { type: 'string' },
+          },
+        },
+        render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+      },
+      execute: (args, exec) => {
+        const agent = exec?.agent
+        if (agent === undefined || ctx.agents.get(agent.id) !== agent
+          || agent.status !== 'running' || ctx.agents.currentInitiator() !== agent
+          || agent.session?.header?.origin === 'subagent') {
+          throw new Error('start_goal_loop requires the exact live calling agent inside its active driver')
+        }
+        const boundary = ctx.agents.turnBoundaryOf(agent.session)
+        if (boundary.openTurnStartSeq === null) throw new Error('start_goal_loop requires an open model turn')
+        const events = agent.session.snapshotEvents()
+        let human = false
+        for (let seq = boundary.openTurnStartSeq + 1; seq < events.length; seq += 1) {
+          const event = events[seq]
+          if (event?.type === 'user/message' && event.data.source.kind === 'user') {
+            human = true
+            break
+          }
+        }
+        if (!human) throw new Error('start_goal_loop requires a direct human turn on a top-level agent')
+
+        const cwd = cwdOf(agent)
+        const existing = readLoop(cwd)
+        if (existing !== null && existing.status === 'running') {
+          throw new Error('a loop is already running in this working directory')
+        }
+        const mission = String(args?.mission ?? '').trim()
+        if (mission.length === 0) throw new Error('mission must be a non-empty string')
+        const maxIterations = Number.isInteger(args?.max_iterations) && args.max_iterations > 0
+          ? args.max_iterations
+          : 0
+
+        const state = newState({
+          mission,
+          sessionId: sessionIdOf(agent),
+          now: Date.now(),
+          maxIterations,
+          until: 0,
+        })
+        state.pendingPlan = true
+        appendJournal(cwd, { loopId: state.loopId, kind: 'start', mission, maxIterations, until: 0, goalId: null })
+        writeLoop(cwd, state)
+        requestTick(agent)
+        return Promise.resolve({ loopId: state.loopId, mission, status: 'running' })
+      },
     }))
   }
 
