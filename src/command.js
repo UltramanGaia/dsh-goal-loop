@@ -6,6 +6,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { appendJournal, newState, readJournal } from './state.js'
 
 const USAGE = [
@@ -515,6 +516,34 @@ export function resumeLoop(ctx, control, agent, cwd) {
   }
 }
 
+
+/**
+ * Guess the repository's own test command, so a one-field start still verifies.
+ *
+ * The default is deliberately conservative: a declared `test` script wins, then a
+ * `test/` directory with Node's runner, and otherwise the check stays manual —
+ * the loop must never invent an acceptance that cannot fail.
+ *
+ * @param {string} cwd - working directory.
+ * @returns {{kind: 'manual'}|{kind: 'command', command: string}} acceptance.
+ */
+export function detectAcceptance(cwd) {
+  try {
+    const manifest = join(cwd, 'package.json')
+    if (existsSync(manifest)) {
+      const pkg = JSON.parse(readFileSync(manifest, 'utf8'))
+      if (pkg.scripts !== null && typeof pkg.scripts === 'object'
+        && typeof pkg.scripts.test === 'string' && pkg.scripts.test.trim().length > 0) {
+        return { kind: 'command', command: 'npm test' }
+      }
+    }
+  } catch {
+    // An unreadable manifest simply falls through to the next guess.
+  }
+  if (existsSync(join(cwd, 'test'))) return { kind: 'command', command: 'node --test' }
+  return { kind: 'manual' }
+}
+
 /**
  * Start a loop from structured fields instead of command text.
  * Shared with the Web start form so both surfaces apply the same rules.
@@ -533,7 +562,11 @@ export function startLoopForm(ctx, control, agent, cwd, form) {
     iterations: String(Number.isFinite(iterations) && iterations <= 0 ? 0 : Math.min(1000, Math.max(1, iterations || 6))),
   }
   if (typeof form.objective === 'string' && form.objective.trim().length > 0) flags.next = form.objective.trim()
-  if (typeof form.acceptance === 'string' && form.acceptance.trim().length > 0) flags.accept = form.acceptance.trim()
+  const typed = typeof form.acceptance === 'string' ? form.acceptance.trim() : ''
+  const acceptance = typed.length > 0
+    ? { kind: 'command', command: typed }
+    : form.autoAcceptance === false ? { kind: 'manual' } : detectAcceptance(cwd)
+  if (acceptance.kind === 'command') flags.accept = acceptance.command
   return start(ctx, control, {
     agent,
     cwd,

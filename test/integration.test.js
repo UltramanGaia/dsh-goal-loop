@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -487,6 +487,59 @@ test('an empty edit is refused instead of silently doing nothing', async () => {
     const refused = await run.request('POST', '/goal-loop/status', { session: 'session-1', action: 'update' })
     assert.equal(refused.statusCode, 409)
     assert.match(refused.json.text, /Nothing to change/)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('starting from one field derives an acceptance from the repository', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: 'node --test' } }))
+    const run = harness(cwd)
+    const started = await run.request('POST', '/goal-loop/status', {
+      session: 'session-1',
+      action: 'start',
+      mission: 'one field only',
+      autoAcceptance: true,
+    })
+    assert.equal(started.statusCode, 200)
+    assert.deepEqual(run.state().iterations[0].acceptance, { kind: 'command', command: 'npm test' })
+    assert.equal(run.state().iterations[0].objective, 'one field only')
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('without a test script or a test directory the check stays manual', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    const run = harness(cwd)
+    await run.request('POST', '/goal-loop/status', {
+      session: 'session-1',
+      action: 'start',
+      mission: 'manual only',
+      autoAcceptance: true,
+    })
+    assert.deepEqual(run.state().iterations[0].acceptance, { kind: 'manual' })
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('a typed acceptance wins over the derived one', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }))
+    const run = harness(cwd)
+    await run.request('POST', '/goal-loop/status', {
+      session: 'session-1',
+      action: 'start',
+      mission: 'typed',
+      acceptance: 'make check',
+      autoAcceptance: true,
+    })
+    assert.deepEqual(run.state().iterations[0].acceptance, { kind: 'command', command: 'make check' })
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }

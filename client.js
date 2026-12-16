@@ -338,14 +338,14 @@ window.__ModuleLoader__.load({
 
     const EMPTY_FORM = { mission: '', objective: '', acceptance: '', minutes: 0, iterations: 0 }
 
-    /** The start form: every value that the slash command takes as flags. */
+    /** The start form: one box for the common case, the rest behind 更多选项. */
     function GoalLoopForm(props) {
       const [form, setForm] = React.useState(EMPTY_FORM)
+      const [advanced, setAdvanced] = React.useState(false)
       const [error, setError] = React.useState(null)
       const [pending, setPending] = React.useState(false)
 
       const update = (key, value) => setForm(current => ({ ...current, [key]: value }))
-
       const canStart = form.mission.trim().length > 0 && !pending
 
       async function submit() {
@@ -361,8 +361,9 @@ window.__ModuleLoader__.load({
               session: String(props.sessionId),
               action: 'start',
               mission: form.mission,
-              objective: form.objective,
-              acceptance: form.acceptance,
+              objective: advanced ? form.objective : '',
+              acceptance: advanced ? form.acceptance : '',
+              autoAcceptance: !advanced,
               minutes: form.minutes,
               iterations: form.iterations,
             }),
@@ -381,83 +382,102 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const quiet = {
+        ...TEXT_BUTTON,
+        border: 'none',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-secondary)',
+        padding: '0 6px',
+      }
+
       return h('div', {
         style: { ...DOCK },
         onKeyDown: event => { if (event.key === 'Escape') setFormOpen(false) },
       },
-        h('div', { style: { ...BAR, height: 'auto', flexDirection: 'column', alignItems: 'stretch', padding: '10px 12px', gap: '8px' } },
-          h('div', { style: { ...FIELD_ROW } },
-            h('span', { style: { ...LABEL, flex: '1 1 auto' } }, '启动目标循环'),
-            h(IconButton, { label: '关闭', onClick: () => setFormOpen(false) }, h(CrossGlyph))),
-          h('div', { style: FIELD_ROW },
-            h('span', { style: FIELD_LABEL }, '任务'),
-            h('input', {
-              style: INPUT,
-              placeholder: '一句话：要达成什么',
-              autoFocus: true,
-              value: form.mission,
-              onChange: event => update('mission', event.target.value),
-              onKeyDown: event => { if (event.key === 'Enter') void submit() },
-            })),
-          h('div', { style: FIELD_ROW },
-            h('span', { style: FIELD_LABEL }, '第一单'),
-            h('input', {
-              style: INPUT,
-              placeholder: '可选：现在就做的那件事（留空 = 用任务当第一单）',
-              value: form.objective,
-              onChange: event => update('objective', event.target.value),
-            })),
-          h('div', { style: FIELD_ROW },
-            h('span', { style: FIELD_LABEL }, '验收命令'),
-            h('input', {
-              style: INPUT,
-              placeholder: '可选：退出码 0 即通过，例如 pnpm test',
-              value: form.acceptance,
-              onChange: event => update('acceptance', event.target.value),
-              onKeyDown: event => { if (event.key === 'Enter') void submit() },
-            })),
-          h('div', { style: FIELD_ROW },
-            h('span', { style: FIELD_LABEL }, '时长'),
-            h('select', {
-              style: SELECT,
-              value: String(form.minutes),
-              onChange: event => update('minutes', Number(event.target.value)),
-            },
-            h('option', { value: '30' }, '30 分钟'),
-            h('option', { value: '60' }, '1 小时'),
-            h('option', { value: '120' }, '2 小时'),
-            h('option', { value: '240' }, '4 小时'),
-            h('option', { value: '0' }, '∞')),
-            h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '最多轮数'),
-            h('select', {
-              style: NUMBER,
-              value: String(form.iterations),
-              onChange: event => update('iterations', Number(event.target.value)),
-            },
-            h('option', { value: '3' }, '3'),
-            h('option', { value: '6' }, '6'),
-            h('option', { value: '12' }, '12'),
-            h('option', { value: '24' }, '24'),
-            h('option', { value: '0' }, '∞')),
-            h('span', { style: { flex: '1 1 auto' } }),
-            h('button', {
-              type: 'button',
-              style: TEXT_BUTTON,
-              onClick: () => setFormOpen(false),
-            }, '取消'),
-            h('button', {
-              type: 'button',
-              style: {
-                ...PRIMARY_BUTTON,
-                opacity: canStart ? 1 : 0.4,
-                cursor: canStart ? 'pointer' : 'default',
-              },
-              disabled: !canStart,
-              onClick: () => { void submit() },
-            }, pending ? '启动中…' : '开始')),
-          error === null ? null : h('div', {
-            style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)' },
-          }, error)))
+      h('div', {
+        style: {
+          ...BAR,
+          height: 'auto',
+          flexDirection: 'column',
+          alignItems: 'stretch',
+          padding: '8px 8px 8px 12px',
+          gap: '8px',
+        },
+      },
+      h('div', { style: { ...FIELD_ROW } },
+        h('span', { style: { ...LABEL, flex: '1 1 auto' } }, '启动目标循环'),
+        h(IconButton, { label: '关闭', onClick: () => setFormOpen(false) }, h(CrossGlyph))),
+      h('input', {
+        style: INPUT,
+        placeholder: '要达成什么？回车开始',
+        autoFocus: true,
+        value: form.mission,
+        onChange: event => update('mission', event.target.value),
+        onKeyDown: event => { if (event.key === 'Enter') void submit() },
+      }),
+      advanced ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+        h('div', { style: FIELD_ROW },
+          h('span', { style: FIELD_LABEL }, '第一单'),
+          h('input', {
+            style: INPUT,
+            placeholder: '留空 = 用任务当第一单',
+            value: form.objective,
+            onChange: event => update('objective', event.target.value),
+          })),
+        h('div', { style: FIELD_ROW },
+          h('span', { style: FIELD_LABEL }, '验收命令'),
+          h('input', {
+            style: INPUT,
+            placeholder: '留空 = 自动（package.json 的 test 脚本，或 node --test）；填了才算数',
+            value: form.acceptance,
+            onChange: event => update('acceptance', event.target.value),
+            onKeyDown: event => { if (event.key === 'Enter') void submit() },
+          })),
+        h('div', { style: FIELD_ROW },
+          h('span', { style: FIELD_LABEL }, '时长'),
+          h('select', {
+            style: SELECT,
+            value: String(form.minutes),
+            onChange: event => update('minutes', Number(event.target.value)),
+          },
+          h('option', { value: '30' }, '30 分钟'),
+          h('option', { value: '60' }, '1 小时'),
+          h('option', { value: '120' }, '2 小时'),
+          h('option', { value: '240' }, '4 小时'),
+          h('option', { value: '0' }, '∞')),
+          h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '最多轮数'),
+          h('select', {
+            style: NUMBER,
+            value: String(form.iterations),
+            onChange: event => update('iterations', Number(event.target.value)),
+          },
+          h('option', { value: '3' }, '3'),
+          h('option', { value: '6' }, '6'),
+          h('option', { value: '12' }, '12'),
+          h('option', { value: '24' }, '24'),
+          h('option', { value: '0' }, '∞')),
+          h('span', { style: { flex: '1 1 auto' } }))) : null,
+      h('div', { style: { ...FIELD_ROW } },
+        h('button', {
+          type: 'button',
+          style: quiet,
+          onClick: () => setAdvanced(value => !value),
+        }, advanced ? '收起选项' : '更多选项'),
+        h('span', { style: { flex: '1 1 auto' } }),
+        h('button', { type: 'button', style: TEXT_BUTTON, onClick: () => setFormOpen(false) }, '取消'),
+        h('button', {
+          type: 'button',
+          style: {
+            ...PRIMARY_BUTTON,
+            opacity: canStart ? 1 : 0.4,
+            cursor: canStart ? 'pointer' : 'default',
+          },
+          disabled: !canStart,
+          onClick: () => { void submit() },
+        }, pending ? '启动中…' : '开始')),
+      error === null ? null : h('div', {
+        style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)' },
+      }, error)))
     }
 
     /** Composer tool-row trigger for the start form. */
