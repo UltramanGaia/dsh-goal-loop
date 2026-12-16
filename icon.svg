@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Goal loop">
+  <circle cx="18" cy="18" r="4.2" fill="#2f7d63"/>
+  <path d="M18 6.5a11.5 11.5 0 1 1-8.1 19.6" fill="none" stroke="#2f7d63" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M13.9 29.2 9.6 25.9l4-3.2" fill="none" stroke="#2f7d63" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

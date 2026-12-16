@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Goal loop",
+    "description": "Supervises a series of goals instead of one. When a goal ends, the loop records the outcome, runs its executable acceptance check when one was supplied, and hands in the next objective. Start it from the composer with /goal-loop start \"mission\". It never schedules rounds (/goal does) and never marks an unfinished goal complete; work it cannot verify stops for a human verdict."
+  }
+}

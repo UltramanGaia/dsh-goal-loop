@@ -1,0 +1,28 @@
+{
+  "name": "dsh-goal-loop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Wraps DSH goals in a supervising loop that verifies an outcome, records it, and hands the next objective in.",
+  "exports": {
+    ".": "./src/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "src",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "DESIGN.md"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

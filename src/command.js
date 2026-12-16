@@ -1,0 +1,461 @@
+/**
+ * Human-facing `/goal-loop` command: the only place a loop is authorized,
+ * advanced, inspected, or stopped.
+ *
+ * @module dsh-goal-loop/command
+ */
+
+import { existsSync, readFileSync } from 'node:fs'
+import { appendJournal, journalFile, newState } from './state.js'
+
+const USAGE = [
+  'Usage:',
+  '  /goal-loop start "<mission>" [--next "<first objective>"] [--until 2h] [--iterations 8] [--accept "<command>"]',
+  '  /goal-loop next "<objective>" [--accept "<command>"] [--rounds 24]',
+  '  /goal-loop plan [--json] | status | journal [n] | resume | stop',
+].join('\n')
+
+const DEFAULT_MAX_ITERATIONS = 8
+const DEFAULT_LEASE = '2h'
+
+/**
+ * Register the command against a composed command adapter.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {{cwdOf: Function, readLoop: Function, writeLoop: Function, requestTick: Function}} control - controller seam.
+ * @returns {() => void} the unregister disposer.
+ */
+export function registerGoalLoopCommand(ctx, control) {
+  return ctx.commands.register({
+    definitionId: 'dsh-goal-loop',
+    name: 'goal-loop',
+    description: 'Supervise a series of goals: verify each outcome, then hand in the next objective',
+    input: { hint: '[start "<mission>"|next "<objective>"|plan|status|journal [n]|resume|stop]' },
+    handler: invocation => handle(ctx, control, invocation),
+  })
+}
+
+/**
+ * Split command input into tokens, honoring single and double quotes.
+ * @param {string} input - raw input after the command name.
+ * @returns {string[]} tokens.
+ */
+function tokenize(input) {
+  const tokens = []
+  let current = ''
+  let quote = null
+  let started = false
+  for (const character of input) {
+    if (quote !== null) {
+      if (character === quote) quote = null
+      else current += character
+      continue
+    }
+    if (character === '"' || character === "'") {
+      quote = character
+      started = true
+      continue
+    }
+    if (/\s/u.test(character)) {
+      if (started) {
+        tokens.push(current)
+        current = ''
+        started = false
+      }
+      continue
+    }
+    current += character
+    started = true
+  }
+  if (started) tokens.push(current)
+  return tokens
+}
+
+/**
+ * Separate positional words from `--flag value` pairs.
+ * @param {string[]} tokens - tokenized input.
+ * @returns {{positional: string[], flags: Record<string, string>}} parsed parts.
+ */
+function parseTokens(tokens) {
+  const positional = []
+  const flags = {}
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]
+    if (token.startsWith('--') && token.length > 2) {
+      const name = token.slice(2).toLowerCase()
+      const next = tokens[index + 1]
+      if (next === undefined || next.startsWith('--')) {
+        flags[name] = ''
+      } else {
+        flags[name] = next
+        index += 1
+      }
+      continue
+    }
+    positional.push(token)
+  }
+  return { positional, flags }
+}
+
+/**
+ * Parse `2h`, `90m`, `1h30m`, `45s`.
+ * @param {string} text - duration text.
+ * @returns {number|null} milliseconds, or null when unparsable.
+ */
+function parseDuration(text) {
+  if (typeof text !== 'string' || text.trim().length === 0) return null
+  const match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/u.exec(text.trim().toLowerCase())
+  if (match === null) return null
+  const [, hours, minutes, seconds] = match
+  if (hours === undefined && minutes === undefined && seconds === undefined) return null
+  return (Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0)) * 1000
+}
+
+/**
+ * Normalize one acceptance option into a recorded acceptance.
+ * @param {string|undefined} command - value of `--accept`.
+ * @returns {{kind: 'manual'}|{kind: 'command', command: string}} acceptance.
+ */
+function acceptanceOf(command) {
+  if (typeof command === 'string' && command.trim().length > 0) return { kind: 'command', command: command.trim() }
+  return { kind: 'manual' }
+}
+
+/**
+ * Read the current goal without throwing.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {object} agent - live agent.
+ * @returns {object|null} goal view.
+ */
+function currentGoal(ctx, agent) {
+  try {
+    return ctx.goals.get(agent) ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Handle one `/goal-loop` invocation.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {object} control - controller seam.
+ * @param {{agent: object, rawInput: string}} invocation - command invocation.
+ * @returns {{kind: string, text: string}} command result.
+ */
+function handle(ctx, control, invocation) {
+  const { positional, flags } = parseTokens(tokenize(invocation.rawInput ?? ''))
+  const verb = (positional[0] ?? 'status').toLowerCase()
+  const agent = invocation.agent
+  const cwd = control.cwdOf(agent)
+  const state = control.readLoop(cwd)
+  const args = positional.slice(1)
+  const ownedBySession = state === null || state.sessionId === control.sessionIdOf(agent)
+  const foreign = 'This loop belongs to another session in this working directory. Start a new loop here with /goal-loop start.'
+
+  try {
+    switch (verb) {
+      case 'status':
+        return { kind: 'success', text: renderStatus(ctx, state, agent, cwd, ownedBySession) }
+
+      case 'plan':
+        return previewPlan(control, { agent, cwd, flags, state })
+
+      case 'journal': {
+        const count = Number.parseInt(args[0] ?? '10', 10)
+        return { kind: 'success', text: renderJournal(cwd, Number.isFinite(count) ? count : 10) }
+      }
+
+      case 'start':
+        return start(ctx, control, { agent, cwd, args, flags, state })
+
+      case 'next':
+        if (!ownedBySession) return { kind: 'error', text: foreign }
+        return next(ctx, control, { agent, cwd, args, flags, state })
+
+      case 'stop': {
+        if (state === null) return { kind: 'error', text: 'No loop is recorded here.' }
+        if (!ownedBySession) return { kind: 'error', text: foreign }
+        state.status = 'paused'
+        state.stop = { reasonCode: 'human-stop', message: 'Stopped from the command line.', at: Date.now() }
+        state.escalation = null
+        try {
+          ctx.goals.disarm(agent)
+        } catch {
+          // A missing live goal needs no disarm.
+        }
+        appendJournal(cwd, { kind: 'stop', reasonCode: 'human-stop' })
+        control.writeLoop(cwd, state)
+        return { kind: 'success', text: `Loop stopped. The current goal keeps its durable phase, but no round will start until /goal-loop resume.` }
+      }
+
+      case 'resume': {
+        if (state === null) return { kind: 'error', text: 'No loop is recorded here. Start one with /goal-loop start "<mission>".' }
+        if (!ownedBySession) return { kind: 'error', text: foreign }
+        if (state.status === 'running') return { kind: 'success', text: 'The loop is already running.' }
+        if (state.lease.until > 0 && Date.now() >= state.lease.until) {
+          return { kind: 'error', text: 'The lease for this loop expired. Start a new loop with /goal-loop start.' }
+        }
+        const goal = currentGoal(ctx, agent)
+        if (goal !== null && goal.phase !== 'complete') {
+          try {
+            ctx.goals.resume(agent, { id: goal.id, revision: goal.revision })
+          } catch (error) {
+            return { kind: 'error', text: `Cannot resume the current goal: ${messageOf(error)}` }
+          }
+        }
+        state.status = 'running'
+        state.escalation = null
+        state.stop = null
+        appendJournal(cwd, { kind: 'resume', goalId: goal?.id ?? null })
+        control.writeLoop(cwd, state)
+        control.requestTick(agent)
+        return { kind: 'success', text: `Loop resumed (iteration ${state.iterations.length}/${state.lease.maxIterations}).` }
+      }
+
+      default:
+        return { kind: 'error', text: `Unknown subcommand "${verb}".\n${USAGE}` }
+    }
+  } catch (error) {
+    return { kind: 'error', text: `goal-loop failed: ${messageOf(error)}` }
+  }
+}
+
+/**
+ * Ask the planner once and render its answer without touching the goal slot.
+ * @param {object} control - controller seam.
+ * @param {{agent: object, cwd: string, flags: Record<string,string>, state: object|null}} parts - invocation parts.
+ * @returns {Promise<{kind: string, text: string}>} command result.
+ */
+async function previewPlan(control, { agent, cwd, flags, state }) {
+  if (state === null) return { kind: 'error', text: 'No loop is recorded here. Start one with /goal-loop start "<mission>".' }
+  let plan
+  try {
+    plan = await control.planPreview(agent, cwd)
+  } catch (error) {
+    return { kind: 'error', text: `Planning failed: ${messageOf(error)}` }
+  }
+  if ('json' in flags) return { kind: 'success', text: JSON.stringify(plan, null, 2) }
+  const lines = [`next action: ${plan.action}`]
+  if (plan.objective !== undefined) lines.push(`objective: ${plan.objective}`)
+  if (plan.acceptance !== undefined) {
+    lines.push(`acceptance: ${plan.acceptance.kind === 'command' ? plan.acceptance.command : plan.acceptance.kind}`)
+  }
+  if (plan.rationale !== undefined) lines.push(`why: ${plan.rationale}`)
+  return { kind: 'success', text: lines.join('\n') }
+}
+
+/**
+ * Authorize a new loop and adopt whatever goal already occupies the slot.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {object} control - controller seam.
+ * @param {object} args - invocation parts.
+ * @returns {{kind: string, text: string}} command result.
+ */
+function start(ctx, control, { agent, cwd, args, flags, state }) {
+  if (state !== null && state.status === 'running') {
+    const owner = state.sessionId === control.sessionIdOf(agent) ? 'this session' : `session ${state.sessionId}`
+    return {
+      kind: 'error',
+      text: `A loop is already running for ${owner}. Stop it there, or delete .goal-loop/state.json in this working directory to abandon it.`,
+    }
+  }
+  const mission = args.join(' ').trim()
+  if (mission.length === 0) return { kind: 'error', text: `Starting a loop needs a mission.\n${USAGE}` }
+
+  const untilMs = parseDuration(flags.until ?? DEFAULT_LEASE)
+  if (untilMs === null) return { kind: 'error', text: `Cannot parse --until "${flags.until}". Use forms like 90m or 2h.` }
+  const maxIterations = flags.iterations === undefined ? DEFAULT_MAX_ITERATIONS : Number.parseInt(flags.iterations, 10)
+  if (!Number.isInteger(maxIterations) || maxIterations <= 0) {
+    return { kind: 'error', text: '--iterations must be a positive integer.' }
+  }
+
+  const now = Date.now()
+  const nextState = newState({
+    mission,
+    sessionId: control.sessionIdOf(agent),
+    now,
+    maxIterations,
+    until: now + untilMs,
+  })
+  const acceptance = acceptanceOf(flags.accept)
+  const goal = currentGoal(ctx, agent)
+  let opened = goal
+
+  if (goal !== null && goal.phase !== 'complete') {
+    nextState.iterations.push({
+      index: 1,
+      goalId: goal.id,
+      objective: goal.objective,
+      acceptance,
+      status: 'running',
+      verification: null,
+      evidence: null,
+      startedAt: now,
+    })
+  } else {
+    // Starting a loop always opens a first goal, so the command has a visible
+    // effect instead of parking the loop until a second command arrives.
+    const objective = (flags.next ?? '').trim().length > 0 ? flags.next.trim() : mission
+    opened = ctx.goals.create(agent, { objective })
+    nextState.iterations.push({
+      index: 1,
+      goalId: opened.id,
+      objective,
+      acceptance,
+      status: 'running',
+      verification: null,
+      evidence: null,
+      startedAt: now,
+    })
+  }
+  nextState.pendingPlan = false
+  nextState.status = 'running'
+
+  appendJournal(cwd, { kind: 'start', mission, maxIterations, until: nextState.lease.until, goalId: opened?.id ?? null })
+  control.writeLoop(cwd, nextState)
+  control.requestTick(agent)
+
+  return {
+    kind: 'success',
+    text: [
+      `Loop authorized for ${Math.round(untilMs / 60000)} min, up to ${maxIterations} iterations.`,
+      goal !== null && goal.phase !== 'complete'
+        ? `Adopted the running goal "${opened.id}" as iteration 1.`
+        : `Iteration 1 started as goal "${opened.id}": ${opened.objective}`,
+      'Goal rounds start on their own. When this goal ends, the loop verifies it and waits for /goal-loop next.',
+    ].join('\n'),
+  }
+}
+
+/**
+ * Hand in the next objective as a fresh goal.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {object} control - controller seam.
+ * @param {object} args - invocation parts.
+ * @returns {{kind: string, text: string}} command result.
+ */
+function next(ctx, control, { agent, cwd, args, flags, state }) {
+  if (state === null) return { kind: 'error', text: 'No loop is recorded here. Start one with /goal-loop start "<mission>".' }
+  if (agent.status !== 'idle') return { kind: 'error', text: 'The agent is busy. Hand in the next objective once it is idle.' }
+  const objective = args.join(' ').trim()
+  if (objective.length === 0) return { kind: 'error', text: `Handing in an objective needs text.\n${USAGE}` }
+  if (state.iterations.length >= state.lease.maxIterations) {
+    return { kind: 'error', text: `This loop already started ${state.iterations.length} iterations of its ${state.lease.maxIterations}-iteration lease. Start a new loop.` }
+  }
+
+  const goal = currentGoal(ctx, agent)
+  if (goal !== null && goal.phase !== 'complete') {
+    return {
+      kind: 'error',
+      text: `A goal is already ${goal.phase} ("${goal.id}"). The loop leaves unfinished goals untouched; clear it with /goal clear first, or wait for it to finish.`,
+    }
+  }
+
+  const rounds = flags.rounds === undefined ? undefined : Number.parseInt(flags.rounds, 10)
+  if (rounds !== undefined && (!Number.isInteger(rounds) || rounds <= 0)) {
+    return { kind: 'error', text: '--rounds must be a positive integer.' }
+  }
+
+  // Handing in an objective accepts the previous iteration, so close it as succeeded.
+  const previous = state.iterations.at(-1)
+  if (previous !== undefined && previous.status === 'running') {
+    previous.status = 'succeeded'
+    previous.endedAt = Date.now()
+    previous.verification = previous.verification ?? 'manual'
+  }
+
+  const created = ctx.goals.create(agent, rounds === undefined ? { objective } : { objective, maxGoalRounds: rounds })
+  state.iterations.push({
+    index: state.iterations.length + 1,
+    goalId: created.id,
+    objective,
+    acceptance: acceptanceOf(flags.accept),
+    status: 'running',
+    verification: null,
+    evidence: null,
+    startedAt: Date.now(),
+  })
+  state.status = 'running'
+  state.pendingPlan = false
+  state.escalation = null
+  state.stop = null
+  appendJournal(cwd, { kind: 'create', goalId: created.id, objective, acceptance: state.iterations.at(-1).acceptance })
+  control.writeLoop(cwd, state)
+  control.requestTick(agent)
+
+  return {
+    kind: 'success',
+    text: `Iteration ${state.iterations.length} started as goal "${created.id}".`,
+  }
+}
+
+/**
+ * Render the loop's current state.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {object|null} state - loop record.
+ * @param {object} agent - live agent.
+ * @param {string} cwd - working directory.
+ * @returns {string} status text.
+ */
+function renderStatus(ctx, state, agent, cwd, ownedBySession) {
+  if (state === null) {
+    return `No loop is recorded in ${cwd}.\nStart one with /goal-loop start "<mission>".`
+  }
+  const goal = currentGoal(ctx, agent)
+  const lines = [
+    `Loop ${state.loopId} — ${state.status}`,
+    `mission: ${state.mission}`,
+  ]
+  if (!ownedBySession) lines.push(`note: this loop belongs to session ${state.sessionId}, so it will not act here.`)
+  if (state.escalation !== null && state.escalation !== undefined) {
+    lines.push(`NEEDS YOU [${state.escalation.reasonCode}]: ${state.escalation.question}`)
+    if (state.escalation.reasonCode === 'awaiting-next-objective' || state.escalation.reasonCode === 'needs-human-verdict') {
+      lines.push('  next: /goal-loop next "<objective>" [--accept "<command>"]')
+    } else {
+      lines.push('  next: fix the cause, then /goal-loop resume')
+    }
+  }
+  if (state.stop !== null && state.stop !== undefined) lines.push(`stopped: ${state.stop.reasonCode} — ${state.stop.message}`)
+  lines.push(
+    `iteration: ${state.iterations.length}/${state.lease.maxIterations}   lease ends: ${state.lease.until === 0 ? 'never' : new Date(state.lease.until).toLocaleString()}`,
+    `goal: ${goal === null ? 'none' : `${goal.phase}/${goal.activation} rounds ${goal.roundsStarted}/${goal.maxGoalRounds}`}`,
+  )
+  const last = state.iterations.at(-1)
+  if (last !== undefined) lines.push(`last iteration: #${last.index} ${last.status}${last.verification === null ? '' : ` (${last.verification})`}`)
+  lines.push(
+    `budget: failures ${state.budget.consecutiveFailures}, no-progress ${state.budget.consecutiveNoProgress}`,
+    `last decision: ${state.lastDecision === null ? 'none' : `${state.lastDecision.kind}${state.lastDecision.detail === null ? '' : ` (${state.lastDecision.detail})`}`}`,
+  )
+  return lines.join('\n')
+}
+
+/**
+ * Render the newest journal entries.
+ * @param {string} cwd - working directory.
+ * @param {number} count - how many entries to show.
+ * @returns {string} journal text.
+ */
+function renderJournal(cwd, count) {
+  const file = journalFile(cwd)
+  if (!existsSync(file)) return 'No journal entries yet.'
+  const lines = readFileSync(file, 'utf8').split('\n').filter(line => line.trim().length > 0)
+  const slice = lines.slice(-Math.max(1, Math.min(count, 100)))
+  return slice.map(line => {
+    try {
+      const entry = JSON.parse(line)
+      const { at, kind, ...rest } = entry
+      const detail = Object.entries(rest).map(([key, value]) => `${key}=${typeof value === 'object' ? JSON.stringify(value) : String(value)}`).join(' ')
+      return `${new Date(at).toLocaleTimeString()}  ${String(kind).padEnd(18)} ${detail}`
+    } catch {
+      return line.slice(0, 200)
+    }
+  }).join('\n')
+}
+
+/**
+ * Extract a readable message from an unexpected thrown value.
+ * @param {unknown} error - thrown value.
+ * @returns {string} message.
+ */
+function messageOf(error) {
+  return error instanceof Error ? error.message : String(error)
+}
