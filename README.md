@@ -22,20 +22,47 @@ v2（部分实现）：**状态条**——composer 上方的卡片栈里（Todo 
 
 ## 用法
 
+一条命令起一个循环。`start` 会**立刻开第一张单**，不需要再补 `next`：
+
 ```
-/goal-loop start "把这批构建警告清干净" --until 2h --iterations 8
-/goal-loop next "修掉 docs 站的 12 条警告" --accept "pnpm -C site build"
-/goal-loop next "补上缺失的迁移说明" --accept "pnpm test --filter docs"
-/goal-loop plan            # 先看一眼规划器会给出什么，不落单
-/goal-loop status
-/goal-loop journal 20
-/goal-loop stop
+/goal-loop start "<任务>" [--next "<第一单>"] [--accept "<验收命令>"] [--until 2h] [--iterations 6]
+
+# 每轮都能用命令验收的活，最适合它
+/goal-loop start "清干净构建警告" --accept "pnpm -C site build" --until 2h --iterations 6
+
+# 起循环之前，先看一眼规划器会给出什么（不建单、不改状态）
+/goal-loop plan
 ```
 
-- `/goal-loop start` 是唯一的人类授权点，形成一份有界租约（时限 + 迭代数）。
-- 目标完成时：有 `--accept` 命令就跑它；通过后如果规划器可用，自动开下一个目标，否则等你交入。没命令则直接等你裁决。
-- 规划器只看 mission、账本和工作区现状，看不到对话历史；输出必须是严格 JSON，解析失败就停下来，不猜。
-- 卡住、失联、上下文撑爆、重启——都收敛成一条明确的“需要你”，而不是静默停住。
+| 命令 | 作用 |
+|---|---|
+| `start "<任务>"` | 唯一的人类授权点：建立有界租约（时限 + 迭代数）并开第一单 |
+| `next "<目标>" [--accept "…"]` | 人工指定下一单；循环停下等你时用它接管 |
+| `plan` | 先看一眼规划器会给出什么，**不落单**、不改状态 |
+| `status` | 完整状态 + 账本摘要 + 当前需要你做什么 |
+| `journal [n]` | 最近 n 条流水（默认 10） |
+| `resume` | 从暂停/需要你 恢复；重启后必须由人执行 |
+| `stop` | 停；当前目标的持久 phase 不动，只是不再排轮次 |
+
+### 一轮是怎么走的
+
+```
+规划（人或规划器）→ goal 创建并 armed → driver 按轮跑 → 目标 complete
+      → 插件跑 --accept 命令 → 通过：规划器提下一单 / 无规划器则等你
+                              → 不通过：重试一次，再失败就停下
+```
+
+### 四条规矩
+
+- **验收命令是命门。** 不给 `--accept` 就是 `manual`，等于每轮结束都停下来问你；能用，但不是自动驾驶。
+- **只接能机械验收的活。** 清警告、修测试、补文档可以；架构选型、"好不好看"不行，它会在第一轮就问你。
+- **`--iterations` 是上限不是目标。** 一单 = 一轮；用完就 `paused`。
+- **重启后一定停住。** 进程重启、插件重载都会 `paused(restart)`，要人点「继续」或敲 `resume`——这是有意的，避免无人值守跑飞。
+
+### 界面
+
+composer 上方的卡片栈里有一行（Todo → Goal → **Loop** → Queue）：轮次、目标状态、剩余时间，
+需要你时变橙并写明原因，右侧有「继续」「停止」。数据每 3 秒从认证过的 `/goal-loop/status` 读一次。
 
 ## 测试
 
