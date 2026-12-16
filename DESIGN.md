@@ -399,7 +399,7 @@ dsh-goal-loop/
 | **v0 续跑** ✅ 已实现 | decide + state + create/resume/stop + 命令；规划一律走 `/goal-loop next`（人给） | 目标完成后能自动接续人手给的下一个目标；重启后收敛到 paused 而非跑飞 |
 | **v1 自动规划** ✅ 已实现 | 隔离规划器（`ctx.llm` 一次直调，不带工具与对话历史）+ 严格 JSON + 自动验收 | 无人干预下连续跑满 `maxIterations`；任一轮跑偏则 escalate 而不是继续 |
 | **v2 可用性** | client UI 状态卡与通知、journal 聚合、跨 session 执行器、Ralph 式 evaluation | 撤掉"必须查 status"这一缺陷 |
-| **v2a 状态条** ✅ 已实现 | `client.js` 挂 `conversation.composer.dock`；数据走认证过的 `GET /goal-loop/status?session=…`，3 秒轮询 | composer 上方出现一行状态；无 loop 时不渲染 |
+| **v2a 状态条** ✅ 已实现 | `client.js` 挂 `conversation.input.dock`（与 `/goal` 同一个槽位，order 15：Todo 0 → Goal 10 → **Loop 15** → Queue 20），沿用 GoalBar 的 36px 卡片几何；数据走认证过的 `GET /goal-loop/status?session=…`，3 秒轮询 | composer 上方出现一行状态；无 loop 时不渲染 |
 | **v2b 通知** | 升级时主动提示（需要状态条做载体） | 不在屏幕前也能被叫到 |
 
 **先做 v0 的理由**：续跑的正确性（不重复建 goal、不与人类抢、崩溃可恢复）是全部价值的地基，而它与"自动规划"完全解耦。规划是锦上添花，接续是命门。
@@ -437,6 +437,8 @@ client 半用 `conversation.composer.dock` 的 session 标准 props 拿到 `sess
 - 代价：轮询而非推送，最坏 3 秒延迟；读取的是宿主内存里的 loop 记录，不产生新的持久状态。
 - 收益：没有 projection 单元、没有 schema 生成、没有 RPC 编解码，client 半只有 React 一个依赖。
 - 归属：路由只服务活着的 agent；会话关掉后返回 `active: false`。
+- 外观：与 `dsh-client-ui-goal` 同槽位、同卡片几何（`--dsh-composer-*` 计算宽度、`--dsw-specific-menu` 底、`--dsw-elevation-panel` 阴影、`--dsw-radius-md` 圆角、36px 高、13/24 字），
+  使 Todo / Goal / Goal loop / Queue 四张卡读作一族。第一版误挂在 `conversation.composer.dock`，那是输入框内部的 dock 区，不是卡片栈。
 
 ## 17. v0 实现状态与偏差
 

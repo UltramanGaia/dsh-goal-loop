@@ -1,10 +1,14 @@
 /**
  * goal-loop Web status strip, browser half.
  *
- * Renders one compact dock row above the composer for the conversation's
- * session. It reads the flag state through the authenticated
- * `/goal-loop/status` JSON route every few seconds; the dock slot supplies
- * `sessionId`, so no RPC plumbing or projection unit is involved.
+ * Sits in the composer context stack right below the goal card, using the same
+ * `conversation.input.dock` slot, the same dock column geometry, and the same
+ * 36px card treatment as `@deepseek-ai/dsh-client-ui-goal`, so the two read as
+ * one family (Todo → Goal → Goal loop → Queue).
+ *
+ * Data comes from the authenticated `/goal-loop/status` route, polled every few
+ * seconds; the dock slot supplies the session id, so no RPC plumbing or
+ * projection unit is involved.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-goal-loop',
@@ -13,7 +17,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const POLL_MS = 3000
-    const MAX_QUESTION = 110
+    const MAX_DETAIL = 90
 
     /** Shorten one line of copy without cutting a word in half. */
     function clip(text, limit) {
@@ -56,104 +60,148 @@ window.__ModuleLoader__.load({
       return status
     }
 
-    /** One-line summary plus the fuller explanation in the tooltip. */
-    function describe(status) {
-      const iteration = `第 ${status.iteration.index}/${status.iteration.total} 轮`
-      if (status.goto !== null) {
-        return {
-          tone: 'attention',
-          text: `需要你：${status.goto.reasonCode}`,
-          detail: `${iteration} · ${status.goto.question}`,
-        }
-      }
+    /** Tone of the leading glyph, following the loop's own state machine. */
+    function toneOf(status) {
+      if (status.goto !== null) return 'attention'
+      if (status.status === 'running') return 'running'
+      if (status.status === 'done') return 'done'
+      return 'idle'
+    }
+
+    const TONE = {
+      running: 'var(--dsw-alias-success, #2f7d63)',
+      attention: 'var(--dsw-alias-warning, #c9820a)',
+      done: 'var(--dsw-alias-brand, #3b6fd4)',
+      idle: 'var(--dsw-alias-label-tertiary, #8b93a1)',
+    }
+
+    /** Strip label for the loop's phase. */
+    function labelOf(status) {
+      if (status.goto !== null) return '需要你'
+      if (status.status === 'running') return '循环'
+      if (status.status === 'done') return '已完成'
+      if (status.status === 'expired') return '已到期'
+      return '已暂停'
+    }
+
+    /** The one line of detail after the label. */
+    function detailOf(status) {
+      const round = `第 ${status.iteration.index}/${status.iteration.total} 轮`
+      if (status.goto !== null) return `${status.goto.reasonCode} — ${clip(status.goto.question, MAX_DETAIL)}`
       if (status.status === 'running') {
         const goal = status.goal === null
           ? '当前无目标'
           : `目标 ${status.goal.phase}/${status.goal.activation} ${status.goal.roundsStarted}/${status.goal.maxGoalRounds}`
-        const lease = remaining(status)
-        return {
-          tone: 'running',
-          text: `${iteration} · ${goal}`,
-          detail: [lease, status.iteration.current === null ? null : status.iteration.current.objective]
-            .filter(Boolean)
-            .join(' · '),
-        }
+        return `${round} · ${goal}`
       }
-      if (status.status === 'done') {
-        return { tone: 'done', text: '任务已达成', detail: status.stop === null ? '' : status.stop.message }
-      }
-      if (status.status === 'expired') {
-        return { tone: 'idle', text: '授权到期', detail: status.stop === null ? '' : status.stop.message }
-      }
-      return {
-        tone: 'idle',
-        text: status.stop === null ? '已暂停' : `已暂停：${status.stop.reasonCode}`,
-        detail: status.stop === null ? '' : status.stop.message,
-      }
+      const reason = status.stop === null ? status.status : status.stop.reasonCode
+      return status.stop === null ? reason : `${reason} — ${clip(status.stop.message, MAX_DETAIL)}`
     }
 
-    const TONE = {
-      running: '#2f7d63',
-      attention: '#c9820a',
-      done: '#3b6fd4',
-      idle: '#8b93a1',
+    /** Trailing fact: the lease, or the current objective while running. */
+    function trailingOf(status) {
+      if (status.status !== 'running' || status.goto !== null) return null
+      return remaining(status)
     }
 
-    /** The dock row itself. */
-    function GoalLoopBar(props) {
+    /** The small loop glyph, drawn in the leading tone colour. */
+    function LoopGlyph({ color }) {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        width: 16,
+        height: 16,
+        fill: 'none',
+        stroke: color,
+        strokeWidth: 1.6,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        style: { display: 'block' },
+      },
+      h('path', { d: 'M13 8a5 5 0 1 1-2.1-4.1' }),
+      h('path', { d: 'M11.6 1.6v3h-3' }))
+    }
+
+    // Same dock column as GoalBar: card width minus composer clearance and insets.
+    const DOCK = {
+      boxSizing: 'border-box',
+      width: 'calc(100% - var(--dsh-composer-side-clearance) - var(--dsh-composer-side-clearance)'
+        + ' - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset)'
+        + ' - var(--dsh-composer-dock-inset) - var(--dsh-composer-dock-inset))',
+      margin: '0 auto',
+    }
+
+    const BAR = {
+      boxSizing: 'border-box',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '10px',
+      width: '100%',
+      maxWidth: 'calc(var(--dsh-composer-card-max-width) - 4 * var(--dsh-composer-dock-inset))',
+      height: '36px',
+      margin: '0 auto',
+      padding: '4px 12px 4px 12px',
+      border: 0,
+      borderRadius: 'var(--dsw-radius-md)',
+      background: 'var(--dsw-specific-menu)',
+      boxShadow: 'var(--dsw-elevation-panel)',
+      backdropFilter: 'var(--dsw-menu-backdrop-filter)',
+      color: 'var(--dsw-alias-label-primary)',
+      font: 'inherit',
+      overflow: 'hidden',
+    }
+
+    const LABEL = { flex: 'none', fontSize: '13px', lineHeight: '24px', fontWeight: 500 }
+    const DETAIL = {
+      flex: '1 1 auto',
+      minWidth: 0,
+      fontSize: '13px',
+      lineHeight: '24px',
+      color: 'var(--dsw-alias-label-secondary)',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+    }
+    const TRAILING = {
+      flex: 'none',
+      fontSize: '12px',
+      lineHeight: '24px',
+      color: 'var(--dsw-alias-label-tertiary)',
+      fontVariantNumeric: 'tabular-nums',
+    }
+
+    /** The dock card itself. */
+    function GoalLoopDock(props) {
       const status = useStatus(props.sessionId)
       if (status === null || status.active !== true) return null
-      const view = describe(status)
-      const dot = TONE[view.tone] ?? TONE.idle
+
+      const tone = toneOf(status)
+      const detail = detailOf(status)
+      const trailing = trailingOf(status)
       const tip = [
         `任务：${status.mission}`,
-        `${view.text}${view.detail === '' ? '' : ` — ${view.detail}`}`,
+        detail,
         status.goto === null
           ? '全部命令：/goal-loop status'
-          : '下一步：/goal-loop status　　继续：/goal-loop resume',
+          : '详情：/goal-loop status　　继续：/goal-loop resume',
       ].join('\n')
 
-      return h('div', {
-        'data-goal-loop': status.loopId,
-        title: tip,
-        style: {
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          padding: '4px 10px',
-          margin: '0 0 6px',
-          borderRadius: '8px',
-          border: `1px solid ${dot}33`,
-          background: `${dot}0f`,
-          fontSize: '12px',
-          lineHeight: '18px',
-          color: 'inherit',
-          userSelect: 'none',
-        },
-      },
-      h('span', {
-        'aria-hidden': true,
-        style: {
-          width: '7px',
-          height: '7px',
-          borderRadius: '50%',
-          background: dot,
-          flex: '0 0 auto',
-        },
-      }),
-      h('span', { style: { fontWeight: 600, flex: '0 0 auto' } }, '目标循环'),
-      h('span', { style: { opacity: 0.78, flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, view.text),
-      h('span', { style: { opacity: 0.55, flex: '0 0 auto', maxWidth: '45%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, clip(view.detail, MAX_QUESTION)))
+      return h('div', { style: DOCK, 'data-goal-loop': status.loopId },
+        h('div', { style: BAR, title: tip, role: 'status' },
+          h(LoopGlyph, { color: TONE[tone] }),
+          h('span', { style: LABEL }, labelOf(status)),
+          h('span', { style: DETAIL }, detail),
+          trailing === null ? null : h('span', { style: TRAILING }, trailing)))
     }
 
     return {
       inject: ['slots'],
       apply(ctx) {
-        ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
-          name: 'conversation.composer.dock',
+        ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+          name: 'conversation.input.dock',
           id: 'goal-loop-status',
-          order: 20,
-        }, GoalLoopBar))
+          order: 15,
+        }, GoalLoopDock))
       },
     }
   },
