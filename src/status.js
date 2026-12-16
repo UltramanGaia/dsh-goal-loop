@@ -1,3 +1,5 @@
+import { assessAcceptance } from './acceptance.js'
+
 /**
  * Wire payload for the Web status strip.
  *
@@ -42,6 +44,7 @@ export function buildStatus({ state, goal, sessionId, now }) {
           index: current.index,
           objective: current.objective,
           acceptance: current.acceptance ?? null,
+          acceptanceAssessment: assessAcceptance(current.acceptance ?? null),
           status: current.status,
           verification: current.verification ?? null,
         },

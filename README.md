@@ -125,8 +125,17 @@ v2（部分实现）：**状态条**——composer 上方的卡片栈里（Todo 
 ## 测试
 
 ```
-node --test
+node --test                    # 全部
+node --test test/docs.test.js  # 单个文件
 ```
+
+不要写 `node --test test/` —— Node 会把目录参数当成模块路径，报 `MODULE_NOT_FOUND`。
+验收命令里也不要接 `| tail`：管道会把整条命令的退出码换成最后一段的，测试全红了也算“通过”。
+
+## 审查验收命令
+
+插件会检查当前迭代的验收命令是否可能掩盖失败（管道接 `tail`/`grep`、`|| true` 之类），
+在卡片和 `/goal-loop status` 里给出警告。命令仍会执行，但**别把它的 pass 当成证据**。
 
 ## 分层
 

@@ -41,6 +41,7 @@ test('projects iteration, lease, and goal state', () => {
       index: 2,
       objective: 'second',
       acceptance: { kind: 'manual' },
+      acceptanceAssessment: { masked: false, reasons: [] },
       status: 'running',
       verification: null,
     },
