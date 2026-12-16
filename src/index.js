@@ -13,7 +13,7 @@ import { exec } from 'node:child_process'
 import { promisify } from 'node:util'
 import { decide, LIMITS } from './decide.js'
 import { createPlanner, workspaceSnapshot } from './planner.js'
-import { appendJournal, loadState, saveState, toLoopView } from './state.js'
+import { appendJournal, loadState, removeState, saveState, toLoopView } from './state.js'
 import { buildStatus } from './status.js'
 import { registerGoalLoopCommand, resumeLoop, stopLoop } from './command.js'
 
@@ -105,7 +105,8 @@ export function apply(ctx) {
   function writeLoop(cwd, state) {
     loops.set(cwd, state)
     try {
-      saveState(cwd, state)
+      if (state === null) removeState(cwd)
+      else saveState(cwd, state)
     } catch (error) {
       ctx.logger.warn(`goal-loop: cannot save loop state: ${render(error)}`)
     }
@@ -597,6 +598,26 @@ export function apply(ctx) {
   }
 
   /**
+   * Forget one finished loop record so its card disappears.
+   * @param {string} cwd - working directory.
+   * @param {object|null} state - current record.
+   * @param {object} agent - live agent.
+   * @param {object} control - controller seam.
+   * @returns {{kind: string, text: string}} result.
+   */
+  function clearLoop(cwd, state, agent, control) {
+    if (state === null) return { kind: 'success', text: 'No loop is recorded here.' }
+    if (state.sessionId !== control.sessionIdOf(agent)) {
+      return { kind: 'error', text: 'This loop belongs to another session in this working directory.' }
+    }
+    if (state.status === 'running') {
+      return { kind: 'error', text: 'Stop the loop before clearing its record.' }
+    }
+    control.writeLoop(cwd, null)
+    return { kind: 'success', text: 'Loop record cleared; the journal keeps its history.' }
+  }
+
+  /**
    * Answer one status-strip request: GET reads the loop, POST stops or resumes it.
    * @param {import('node:http').IncomingMessage} request - HTTP request.
    * @param {import('node:http').ServerResponse} response - HTTP response.
@@ -640,11 +661,14 @@ export function apply(ctx) {
         return
       }
       const cwd = cwdOf(agent)
+      const state = readLoop(cwd)
       const result = body.action === 'resume'
         ? resumeLoop(ctx, control, agent, cwd)
         : body.action === 'stop'
           ? stopLoop(ctx, control, agent, cwd)
-          : { kind: 'error', text: `unknown action "${String(body.action)}"` }
+          : body.action === 'clear'
+            ? clearLoop(cwd, state, agent, control)
+            : { kind: 'error', text: `unknown action "${String(body.action)}"` }
       send(result.kind === 'success' ? 200 : 409, { ok: result.kind === 'success', text: result.text })
       return
     }

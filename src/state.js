@@ -9,7 +9,7 @@
  * @module dsh-goal-loop/state
  */
 
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** Schema version of `state.json`. */
@@ -98,6 +98,15 @@ export function saveState(cwd, state) {
   const tmp = `${target}.tmp`
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`)
   renameSync(tmp, target)
+}
+
+/**
+ * Delete the snapshot while keeping the journal as history.
+ * @param {string} cwd - working directory.
+ * @returns {void}
+ */
+export function removeState(cwd) {
+  rmSync(stateFile(cwd), { force: true })
 }
 
 /**

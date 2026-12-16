@@ -86,31 +86,59 @@ window.__ModuleLoader__.load({
 
     /** Square glyph for stop. */
     function StopGlyph() {
-      return h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'currentColor', 'aria-hidden': true, style: { display: 'block' } },
-        h('rect', { x: 4.5, y: 4.5, width: 7, height: 7, rx: 1.4 }))
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true, style: { display: 'block' } },
+        h('rect', { x: 4.25, y: 4.25, width: 7.5, height: 7.5, rx: 1.6 }))
     }
 
     /** Play glyph for resume. */
     function PlayGlyph() {
-      return h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'currentColor', 'aria-hidden': true, style: { display: 'block' } },
-        h('path', { d: 'M5.5 3.6c0-.5.5-.8.9-.6l6 4.4c.4.3.4.9 0 1.2l-6 4.4c-.4.3-.9 0-.9-.6z' }))
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
+        h('path', { d: 'M5.4 3.4 12.2 8l-6.8 4.6z' }))
     }
 
-    const ACTION = {
-      boxSizing: 'border-box',
-      display: 'inline-flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      width: '24px',
-      height: '24px',
-      padding: 0,
-      border: 0,
-      borderRadius: 'var(--dsw-radius-sm, 6px)',
-      background: 'transparent',
-      color: 'var(--dsw-alias-label-tertiary)',
-      cursor: 'pointer',
-      flex: 'none',
+    /** GoalBar's round 28px icon action, reproduced with inline styles. */
+    function IconButton({ label, onClick, disabled, children }) {
+      const [hovered, setHovered] = React.useState(false)
+      const active = hovered && !disabled
+      return h('button', {
+        type: 'button',
+        title: label,
+        'aria-label': label,
+        disabled,
+        onClick,
+        onMouseEnter: () => setHovered(true),
+        onMouseLeave: () => setHovered(false),
+        onFocus: () => setHovered(true),
+        onBlur: () => setHovered(false),
+        style: {
+          boxSizing: 'border-box',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: '28px',
+          height: '28px',
+          padding: 0,
+          border: 0,
+          borderRadius: '999px',
+          background: active ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
+          color: active ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-tertiary)',
+          cursor: disabled ? 'default' : 'pointer',
+          opacity: disabled ? 0.4 : 1,
+          flex: 'none',
+          transition: 'background 120ms ease, color 120ms ease',
+        },
+      }, children)
     }
+
+    /** Trash glyph for clearing a finished record. */
+    function TrashGlyph() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
+        h('path', { d: 'M3.4 5.1h9.2' }),
+        h('path', { d: 'M6.2 5.1V3.7h3.6v1.4' }),
+        h('path', { d: 'M4.7 5.1l.6 7.2h5.4l.6-7.2' }))
+    }
+
+    const ACTIONS = { display: 'flex', alignItems: 'center', gap: '8px', flex: 'none' }
 
     /** Tone of the leading glyph, following the loop's own state machine. */
     function toneOf(status) {
@@ -160,11 +188,11 @@ window.__ModuleLoader__.load({
     function LoopGlyph({ color }) {
       return h('svg', {
         viewBox: '0 0 16 16',
-        width: 16,
-        height: 16,
+        width: 14,
+        height: 14,
         fill: 'none',
         stroke: color,
-        strokeWidth: 1.6,
+        strokeWidth: 1.5,
         strokeLinecap: 'round',
         strokeLinejoin: 'round',
         'aria-hidden': true,
@@ -208,8 +236,8 @@ window.__ModuleLoader__.load({
       flex: '1 1 auto',
       minWidth: 0,
       fontSize: '13px',
-      lineHeight: '24px',
-      color: 'var(--dsw-alias-label-secondary)',
+      lineHeight: '20px',
+      color: 'var(--dsw-alias-label-primary-dimmed)',
       overflow: 'hidden',
       textOverflow: 'ellipsis',
       whiteSpace: 'nowrap',
@@ -235,6 +263,7 @@ window.__ModuleLoader__.load({
       const trailing = trailingOf(status)
       const canResume = status.status !== 'running' && status.status !== 'done'
       const canStop = status.status === 'running' || status.goto !== null
+      const canClear = status.status !== 'running'
       const tip = [
         `任务：${status.mission}`,
         detail,
@@ -262,24 +291,28 @@ window.__ModuleLoader__.load({
         h('div', { style: BAR, title: tip, role: 'status' },
           h(LoopGlyph, { color: TONE[tone] }),
           h('span', { style: LABEL }, labelOf(status)),
-          h('span', { style: error === null ? DETAIL : { ...DETAIL, color: 'var(--dsw-alias-danger, #c0392b)' } }, error === null ? detail : error),
+          h('span', {
+            style: error === null
+              ? DETAIL
+              : { ...DETAIL, fontSize: '12px', color: 'var(--dsw-alias-state-error-primary)' },
+          }, error === null ? detail : error),
           trailing === null ? null : h('span', { style: TRAILING }, trailing),
-          canResume ? h('button', {
-            type: 'button',
-            style: { ...ACTION, opacity: pending === null ? 1 : 0.4 },
-            title: '继续这个循环',
-            'aria-label': '继续这个循环',
-            disabled: pending !== null,
-            onClick: () => { void run('resume') },
-          }, h(PlayGlyph)) : null,
-          canStop ? h('button', {
-            type: 'button',
-            style: { ...ACTION, opacity: pending === null ? 1 : 0.4 },
-            title: '停止这个循环（不动当前目标的持久状态）',
-            'aria-label': '停止这个循环',
-            disabled: pending !== null,
-            onClick: () => { void run('stop') },
-          }, h(StopGlyph)) : null))
+          h('span', { style: ACTIONS },
+            canResume ? h(IconButton, {
+              label: '继续这个循环',
+              disabled: pending !== null,
+              onClick: () => { void run('resume') },
+            }, h(PlayGlyph)) : null,
+            canStop ? h(IconButton, {
+              label: '停止这个循环（不动当前目标的持久状态）',
+              disabled: pending !== null,
+              onClick: () => { void run('stop') },
+            }, h(StopGlyph)) : null,
+            canClear ? h(IconButton, {
+              label: '清除这条循环记录（账本流水保留）',
+              disabled: pending !== null,
+              onClick: () => { void run('clear') },
+            }, h(TrashGlyph)) : null)))
     }
 
     return {

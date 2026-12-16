@@ -467,3 +467,27 @@ test('the status route reads, stops, and resumes through the same records', asyn
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+test('a finished loop can be cleared, a running one cannot', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    const run = harness(cwd)
+    run.command('start "mission" --iterations 2 --next "work"')
+
+    const refused = await run.request('POST', '/goal-loop/status', { session: 'session-1', action: 'clear' })
+    assert.equal(refused.statusCode, 409)
+    assert.ok(run.state() !== null)
+
+    run.command('stop')
+    const cleared = await run.request('POST', '/goal-loop/status', { session: 'session-1', action: 'clear' })
+    assert.equal(cleared.statusCode, 200)
+    assert.equal(cleared.json.ok, true)
+    assert.equal(run.state(), null, 'the snapshot is gone and only the journal remains')
+
+    const after = await run.request('GET', '/goal-loop/status?session=session-1')
+    assert.equal(after.json.active, false)
+    assert.equal(after.json.reason, 'no-loop')
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})

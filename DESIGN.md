@@ -440,6 +440,10 @@ client 半用 `conversation.composer.dock` 的 session 标准 props 拿到 `sess
 - 写操作：同一路由收 `POST`（`content-type: application/json`，body ≤ 8 KiB），只接受 `resume` / `stop` 两个动作，
   复用命令层同一份实现（`resumeLoop` / `stopLoop`），因此 UI 与 `/goal-loop` 的语义不会分叉。
   跨站请求带不上 JSON 预检，加上 Web server 默认鉴权，按钮不会变成 CSRF 面。
+  另有 `clear`：只允许非 `running` 的记录，删掉快照但保留 journal，卡片随之消失。
+- 外观：按钮抄 GoalBar 的 `.iconBtn`——28×28 圆形、14px 描边图标、悬停 `--dsw-alias-interactive-bg-hover`、
+  禁用 `opacity .4`；文案色 `--dsw-alias-label-primary-dimmed`、错误色 `--dsw-alias-state-error-primary`。
+  纯 JS 客户端没有 CSS module，悬停用 React 状态实现。
 - 外观：与 `dsh-client-ui-goal` 同槽位、同卡片几何（`--dsh-composer-*` 计算宽度、`--dsw-specific-menu` 底、`--dsw-elevation-panel` 阴影、`--dsw-radius-md` 圆角、36px 高、13/24 字），
   使 Todo / Goal / Goal loop / Queue 四张卡读作一族。第一版误挂在 `conversation.composer.dock`，那是输入框内部的 dock 区，不是卡片栈。
 
