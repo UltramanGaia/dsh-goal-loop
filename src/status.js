@@ -77,7 +77,9 @@ export function buildStatus({ state, goal, sessionId, now }) {
 export function summarize(status) {
   if (status.active !== true) return '目标循环未启用'
   const parts = [`目标循环 ${status.status}`]
-  if (status.iteration.total > 0) parts.push(`第 ${status.iteration.index}/${status.iteration.total} 轮`)
+  parts.push(status.iteration.total > 0
+    ? `第 ${status.iteration.index}/${status.iteration.total} 轮`
+    : `第 ${status.iteration.index} 轮（不限）`)
   if (status.goal !== null) parts.push(`目标 ${status.goal.phase}`)
   if (status.goto !== null) parts.push(`需要你：${status.goto.reasonCode}`)
   else if (status.stop !== null) parts.push(status.stop.reasonCode)

@@ -27,7 +27,7 @@ window.__ModuleLoader__.load({
 
     /** Minutes left on the lease, or null when the lease never ends. */
     function remaining(status) {
-      if (status.lease.remainingMs === null) return null
+      if (status.lease.remainingMs === null) return '不限制'
       const minutes = Math.round(status.lease.remainingMs / 60000)
       return minutes <= 0 ? '已到期' : `剩 ${minutes}m`
     }
@@ -166,7 +166,9 @@ window.__ModuleLoader__.load({
 
     /** The one line of detail after the label. */
     function detailOf(status) {
-      const round = `第 ${status.iteration.index}/${status.iteration.total} 轮`
+      const round = status.iteration.total > 0
+        ? `第 ${status.iteration.index}/${status.iteration.total} 轮`
+        : `第 ${status.iteration.index} 轮`
       if (status.goto !== null) return `${status.goto.reasonCode} — ${clip(status.goto.question, MAX_DETAIL)}`
       if (status.status === 'running') {
         const goal = status.goal === null
@@ -403,16 +405,19 @@ window.__ModuleLoader__.load({
             h('option', { value: '30' }, '30 分钟'),
             h('option', { value: '60' }, '1 小时'),
             h('option', { value: '120' }, '2 小时'),
-            h('option', { value: '240' }, '4 小时')),
+            h('option', { value: '240' }, '4 小时'),
+            h('option', { value: '0' }, '不限制')),
             h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '最多轮数'),
-            h('input', {
+            h('select', {
               style: NUMBER,
-              type: 'number',
-              min: 1,
-              max: 50,
               value: String(form.iterations),
               onChange: event => update('iterations', Number(event.target.value)),
-            }),
+            },
+            h('option', { value: '3' }, '3'),
+            h('option', { value: '6' }, '6'),
+            h('option', { value: '12' }, '12'),
+            h('option', { value: '24' }, '24'),
+            h('option', { value: '0' }, '不限')),
             h('span', { style: { flex: '1 1 auto' } }),
             h('button', {
               type: 'button',

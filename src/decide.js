@@ -71,7 +71,7 @@ export function decide(input) {
       message: 'The granted time window for this loop has ended.',
     }
   }
-  if (loop.iterationsStarted >= loop.lease.maxIterations) {
+  if (loop.lease.maxIterations > 0 && loop.iterationsStarted >= loop.lease.maxIterations) {
     return {
       kind: 'stop',
       status: 'paused',

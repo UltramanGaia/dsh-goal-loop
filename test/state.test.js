@@ -105,3 +105,15 @@ test('journal entries are append-only, durable, and ordered', () => {
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+test('an uncapped iteration budget is a valid record', () => {
+  const state = newState({ mission: 'forever', sessionId: 's', now: 1, maxIterations: 0, until: 0 })
+  assert.equal(state.lease.maxIterations, 0)
+  const cwd = workspace()
+  try {
+    saveState(cwd, state)
+    assert.equal(loadState(cwd).lease.maxIterations, 0)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})

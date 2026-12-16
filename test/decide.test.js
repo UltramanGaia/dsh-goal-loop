@@ -148,3 +148,10 @@ test('is deterministic for identical observations', () => {
   const input = withGoal({ goal: { phase: 'complete' }, verified: 'pass' })
   assert.deepEqual(decide(input), decide(structuredClone(input)))
 })
+
+test('an uncapped lease never stops on iteration count', () => {
+  const action = decide(observation({
+    loop: { iterationsStarted: 500, lease: { until: 0, maxIterations: 0 } },
+  }))
+  assert.notEqual(action.kind, 'stop')
+})

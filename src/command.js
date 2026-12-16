@@ -10,7 +10,7 @@ import { appendJournal, journalFile, newState } from './state.js'
 
 const USAGE = [
   'Usage:',
-  '  /goal-loop start "<mission>" [--next "<first objective>"] [--until 2h] [--iterations 8] [--accept "<command>"]',
+  '  /goal-loop start "<mission>" [--next "<first objective>"] [--until 2h|none] [--iterations 8|0] [--accept "<command>"]',
   '  /goal-loop next "<objective>" [--accept "<command>"] [--rounds 24]',
   '  /goal-loop plan [--json] | status | journal [n] | resume | stop',
 ].join('\n')
@@ -227,11 +227,15 @@ function start(ctx, control, { agent, cwd, args, flags, state }) {
   const mission = args.join(' ').trim()
   if (mission.length === 0) return { kind: 'error', text: `Starting a loop needs a mission.\n${USAGE}` }
 
-  const untilMs = parseDuration(flags.until ?? DEFAULT_LEASE)
-  if (untilMs === null) return { kind: 'error', text: `Cannot parse --until "${flags.until}". Use forms like 90m or 2h.` }
+  const untilText = String(flags.until ?? DEFAULT_LEASE).trim().toLowerCase()
+  const unlimitedTime = untilText === 'none' || untilText === 'off' || untilText === '0'
+  const untilMs = unlimitedTime ? 0 : parseDuration(untilText)
+  if (untilMs === null) {
+    return { kind: 'error', text: `Cannot parse --until "${flags.until}". Use 90m, 2h, or none.` }
+  }
   const maxIterations = flags.iterations === undefined ? DEFAULT_MAX_ITERATIONS : Number.parseInt(flags.iterations, 10)
-  if (!Number.isInteger(maxIterations) || maxIterations <= 0) {
-    return { kind: 'error', text: '--iterations must be a positive integer.' }
+  if (!Number.isInteger(maxIterations) || maxIterations < 0) {
+    return { kind: 'error', text: '--iterations must be 0 (no cap) or a positive integer.' }
   }
 
   const now = Date.now()
@@ -240,7 +244,7 @@ function start(ctx, control, { agent, cwd, args, flags, state }) {
     sessionId: control.sessionIdOf(agent),
     now,
     maxIterations,
-    until: now + untilMs,
+    until: unlimitedTime ? 0 : now + untilMs,
   })
   const acceptance = acceptanceOf(flags.accept)
   const goal = currentGoal(ctx, agent)
@@ -283,7 +287,9 @@ function start(ctx, control, { agent, cwd, args, flags, state }) {
   return {
     kind: 'success',
     text: [
-      `Loop authorized for ${Math.round(untilMs / 60000)} min, up to ${maxIterations} iterations.`,
+      unlimitedTime
+        ? `Loop authorized with no time limit, ${maxIterations === 0 ? 'no iteration cap' : `up to ${maxIterations} iterations`}.`
+        : `Loop authorized for ${Math.round(untilMs / 60000)} min, ${maxIterations === 0 ? 'no iteration cap' : `up to ${maxIterations} iterations`}.`,
       goal !== null && goal.phase !== 'complete'
         ? `Adopted the running goal "${opened.id}" as iteration 1.`
         : `Iteration 1 started as goal "${opened.id}": ${opened.objective}`,
@@ -304,7 +310,7 @@ function next(ctx, control, { agent, cwd, args, flags, state }) {
   if (agent.status !== 'idle') return { kind: 'error', text: 'The agent is busy. Hand in the next objective once it is idle.' }
   const objective = args.join(' ').trim()
   if (objective.length === 0) return { kind: 'error', text: `Handing in an objective needs text.\n${USAGE}` }
-  if (state.iterations.length >= state.lease.maxIterations) {
+  if (state.lease.maxIterations > 0 && state.iterations.length >= state.lease.maxIterations) {
     return { kind: 'error', text: `This loop already started ${state.iterations.length} iterations of its ${state.lease.maxIterations}-iteration lease. Start a new loop.` }
   }
 
@@ -492,7 +498,7 @@ export function resumeLoop(ctx, control, agent, cwd) {
   control.requestTick(agent)
   return {
     kind: 'success',
-    text: `Loop resumed (iteration ${state.iterations.length}/${state.lease.maxIterations}).`,
+    text: `Loop resumed (iteration ${state.iterations.length}${state.lease.maxIterations === 0 ? '' : `/${state.lease.maxIterations}`}).`,
   }
 }
 
@@ -507,9 +513,11 @@ export function resumeLoop(ctx, control, agent, cwd) {
  * @returns {{kind: string, text: string}} result.
  */
 export function startLoopForm(ctx, control, agent, cwd, form) {
+  const minutes = Math.round(Number(form.minutes))
+  const iterations = Math.round(Number(form.iterations))
   const flags = {
-    until: `${Math.max(1, Math.min(600, Math.round(Number(form.minutes) || 60)))}m`,
-    iterations: String(Math.max(1, Math.min(50, Math.round(Number(form.iterations) || 6)))),
+    until: Number.isFinite(minutes) && minutes <= 0 ? 'none' : `${Math.min(600, Math.max(1, minutes || 60))}m`,
+    iterations: String(Number.isFinite(iterations) && iterations <= 0 ? 0 : Math.min(1000, Math.max(1, iterations || 6))),
   }
   if (typeof form.objective === 'string' && form.objective.trim().length > 0) flags.next = form.objective.trim()
   if (typeof form.acceptance === 'string' && form.acceptance.trim().length > 0) flags.accept = form.acceptance.trim()

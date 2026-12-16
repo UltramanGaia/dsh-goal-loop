@@ -559,3 +559,38 @@ test('the next form hands in an objective with its own acceptance', async () => 
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+test('the form can start a loop with no time limit and no iteration cap', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    const run = harness(cwd, 'session-1', {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'fake', model: 'fake-model' }) },
+      llm: fakeLlm('{"action":"next","objective":"keep going","acceptance":{"kind":"command","command":"true"}}'),
+    })
+
+    const started = await run.request('POST', '/goal-loop/status', {
+      session: 'session-1',
+      action: 'start',
+      mission: 'produce a long changelog',
+      objective: 'first entry',
+      acceptance: 'true',
+      minutes: 0,
+      iterations: 0,
+    })
+    assert.equal(started.json.ok, true)
+    assert.equal(run.state().lease.until, 0)
+    assert.equal(run.state().lease.maxIterations, 0)
+
+    // Completion must keep planning instead of stopping at an iteration cap.
+    run.goals.store.get(run.agent.id).phase = 'complete'
+    run.emit('goal/changed', { agent: run.agent, change: { operation: 'complete' } })
+    await run.settle()
+
+    const state = run.state()
+    assert.equal(state.status, 'running')
+    assert.equal(state.iterations.length, 2)
+    assert.equal(run.goals.store.get(run.agent.id).objective, 'keep going')
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})

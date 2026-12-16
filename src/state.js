@@ -162,7 +162,8 @@ export function validateState(state, label = 'state') {
   const lease = value.lease
   if (lease === null || typeof lease !== 'object') fail('missing lease')
   if (!Number.isFinite(lease.until)) fail('lease.until must be a number')
-  if (!Number.isInteger(lease.maxIterations) || lease.maxIterations <= 0) fail('lease.maxIterations must be a positive integer')
+  // 0 means "no iteration cap"; the failure and no-progress gates still apply.
+  if (!Number.isInteger(lease.maxIterations) || lease.maxIterations < 0) fail('lease.maxIterations must be a non-negative integer')
   const budget = value.budget
   if (budget === null || typeof budget !== 'object') fail('missing budget')
   if (!Number.isInteger(budget.consecutiveFailures) || budget.consecutiveFailures < 0) fail('budget.consecutiveFailures must be a non-negative integer')

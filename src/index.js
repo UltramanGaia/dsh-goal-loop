@@ -342,7 +342,7 @@ export function apply(ctx) {
         `${state.budget.consecutiveNoProgress} iterations in a row produced no measurable progress.`)
       return
     }
-    if (state.iterations.length >= state.lease.maxIterations) {
+    if (state.lease.maxIterations > 0 && state.iterations.length >= state.lease.maxIterations) {
       stopWithReason(state, cwd, 'paused', 'iterations-exhausted',
         `The loop reached its limit of ${state.lease.maxIterations} iterations.`)
       return
