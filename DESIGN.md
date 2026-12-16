@@ -399,6 +399,8 @@ dsh-goal-loop/
 | **v0 续跑** ✅ 已实现 | decide + state + create/resume/stop + 命令；规划一律走 `/goal-loop next`（人给） | 目标完成后能自动接续人手给的下一个目标；重启后收敛到 paused 而非跑飞 |
 | **v1 自动规划** ✅ 已实现 | 隔离规划器（`ctx.llm` 一次直调，不带工具与对话历史）+ 严格 JSON + 自动验收 | 无人干预下连续跑满 `maxIterations`；任一轮跑偏则 escalate 而不是继续 |
 | **v2 可用性** | client UI 状态卡与通知、journal 聚合、跨 session 执行器、Ralph 式 evaluation | 撤掉"必须查 status"这一缺陷 |
+| **v2a 状态条** ✅ 已实现 | `client.js` 挂 `conversation.composer.dock`；数据走认证过的 `GET /goal-loop/status?session=…`，3 秒轮询 | composer 上方出现一行状态；无 loop 时不渲染 |
+| **v2b 通知** | 升级时主动提示（需要状态条做载体） | 不在屏幕前也能被叫到 |
 
 **先做 v0 的理由**：续跑的正确性（不重复建 goal、不与人类抢、崩溃可恢复）是全部价值的地基，而它与"自动规划"完全解耦。规划是锦上添花，接续是命门。
 
@@ -425,6 +427,16 @@ dsh-goal-loop/
 4. ~~`agent/status` 是否补发初值~~ → 不需要：插件加载时不做收敛，只处理“发现 running 就 paused(restart)”，其余等事件。
 5. 重启策略默认值：`escalate('restart')` 还是可配 `autoResumeOnRestart`。v0 固定前者。
 6. session 恢复后 `sessionId` 是否稳定：v0 假定稳定，并按 `sessionId` 把 loop 绑定到单一 session（跨 session 只观察、不操作）。
+
+## 16.1 状态条的数据通路
+
+不引入 session projection，也不做 typert Remote：宿主注册一条**认证的** JSON 路由
+`GET /goal-loop/status?session=<id>`（Web server 默认 `auth: required`，浏览器自带凭据），
+client 半用 `conversation.composer.dock` 的 session 标准 props 拿到 `sessionId`，每 3 秒轮询。
+
+- 代价：轮询而非推送，最坏 3 秒延迟；读取的是宿主内存里的 loop 记录，不产生新的持久状态。
+- 收益：没有 projection 单元、没有 schema 生成、没有 RPC 编解码，client 半只有 React 一个依赖。
+- 归属：路由只服务活着的 agent；会话关掉后返回 `active: false`。
 
 ## 17. v0 实现状态与偏差
 

@@ -14,6 +14,7 @@ import { promisify } from 'node:util'
 import { decide, LIMITS } from './decide.js'
 import { createPlanner, workspaceSnapshot } from './planner.js'
 import { appendJournal, loadState, saveState, toLoopView } from './state.js'
+import { buildStatus } from './status.js'
 import { registerGoalLoopCommand } from './command.js'
 
 export const name = 'goal-loop'
@@ -574,6 +575,42 @@ export function apply(ctx) {
       for (const rt of runtimes.values()) rt.stopping = true
     }
   })
+
+  // Authenticated JSON read for the Web status strip. The Web server's default
+  // auth rule applies, so the browser's existing session cookie is required.
+  const webServer = ctx.get?.('webServer')
+  if (webServer !== undefined) {
+    ctx.effect(() => webServer.register({
+      kind: 'exact',
+      path: '/goal-loop/status',
+      handler: (request, response) => {
+        const url = new URL(request.url ?? '/', 'http://localhost')
+        const sessionId = url.searchParams.get('session') ?? ''
+        const agent = ctx.agents.get(sessionId)
+        let payload
+        if (agent === undefined) {
+          payload = { version: 1, active: false, reason: 'no-session' }
+        } else {
+          let goal = null
+          try {
+            goal = ctx.goals.get(agent) ?? null
+          } catch {
+            goal = null
+          }
+          payload = buildStatus({
+            state: readLoop(cwdOf(agent)),
+            goal,
+            sessionId,
+            now: Date.now(),
+          })
+        }
+        response.statusCode = 200
+        response.setHeader('content-type', 'application/json; charset=utf-8')
+        response.setHeader('cache-control', 'no-store')
+        response.end(JSON.stringify(payload))
+      },
+    }))
+  }
 
   ctx.effect(() => registerGoalLoopCommand(ctx, {
     cwdOf,
