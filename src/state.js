@@ -9,7 +9,7 @@
  * @module dsh-goal-loop/state
  */
 
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** Schema version of `state.json`. */
@@ -122,14 +122,74 @@ export function appendJournal(cwd, entry) {
     throw new StateError('journal entries require a loopId')
   }
   mkdirSync(loopDir(cwd), { recursive: true })
-  const line = `${JSON.stringify({ at: Date.now(), ...entry })}\n`
-  const fd = openSync(journalFile(cwd), 'a')
+  const file = journalFile(cwd)
+  // A crash can leave a partial line without its newline; appending straight
+  // onto it would merge two records into one unreadable line and lose both.
+  const needsNewline = endsWithoutNewline(file)
+  const line = `${needsNewline ? '\n' : ''}${JSON.stringify({ at: Date.now(), ...entry })}\n`
+  const fd = openSync(file, 'a')
   try {
     writeSync(fd, line)
     fsyncSync(fd)
   } finally {
     closeSync(fd)
   }
+}
+
+/**
+ * Whether an existing file's last byte is not a newline.
+ * @param {string} file - journal path.
+ * @returns {boolean} true when a separator must be written first.
+ */
+function endsWithoutNewline(file) {
+  if (!existsSync(file)) return false
+  const size = statSync(file).size
+  if (size === 0) return false
+  const fd = openSync(file, 'r')
+  try {
+    const byte = Buffer.alloc(1)
+    readSync(fd, byte, 0, 1, size - 1)
+    return byte[0] !== 0x0a
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
+ * Read the journal with an explicit failure contract.
+ *
+ * Order is file order. A line that is not a JSON object counts as damaged and is
+ * skipped, never thrown: one truncated line at the tail of an append-only file
+ * must not make the whole history unreadable. A well-formed record written before
+ * loopId existed is kept with `loopId: null`, so legacy history stays visible
+ * instead of being silently reattributed to whichever loop reads it.
+ *
+ * @param {string} cwd - working directory.
+ * @returns {{entries: object[], damaged: number}} parsed entries and the count of skipped lines.
+ */
+export function readJournal(cwd) {
+  const file = journalFile(cwd)
+  if (!existsSync(file)) return { entries: [], damaged: 0 }
+  const entries = []
+  let damaged = 0
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    if (line.trim().length === 0) continue
+    let value
+    try {
+      value = JSON.parse(line)
+    } catch {
+      damaged += 1
+      continue
+    }
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      damaged += 1
+      continue
+    }
+    entries.push(typeof value.loopId === 'string' && value.loopId.length > 0
+      ? value
+      : { ...value, loopId: null })
+  }
+  return { entries, damaged }
 }
 
 /**

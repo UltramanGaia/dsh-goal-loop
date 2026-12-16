@@ -6,7 +6,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs'
-import { appendJournal, journalFile, newState } from './state.js'
+import { appendJournal, newState, readJournal } from './state.js'
 
 const USAGE = [
   'Usage:',
@@ -407,26 +407,33 @@ function renderStatus(ctx, state, agent, cwd, ownedBySession) {
 }
 
 /**
- * Render the newest journal entries.
+ * Render the newest journal entries, reporting skipped damage instead of hiding it.
  * @param {string} cwd - working directory.
  * @param {number} count - how many entries to show.
  * @returns {string} journal text.
  */
 function renderJournal(cwd, count) {
-  const file = journalFile(cwd)
-  if (!existsSync(file)) return 'No journal entries yet.'
-  const lines = readFileSync(file, 'utf8').split('\n').filter(line => line.trim().length > 0)
-  const slice = lines.slice(-Math.max(1, Math.min(count, 100)))
-  return slice.map(line => {
-    try {
-      const entry = JSON.parse(line)
-      const { at, kind, ...rest } = entry
-      const detail = Object.entries(rest).map(([key, value]) => `${key}=${typeof value === 'object' ? JSON.stringify(value) : String(value)}`).join(' ')
-      return `${new Date(at).toLocaleTimeString()}  ${String(kind).padEnd(18)} ${detail}`
-    } catch {
-      return line.slice(0, 200)
-    }
-  }).join('\n')
+  let journal
+  try {
+    journal = readJournal(cwd)
+  } catch (error) {
+    return `Cannot read the journal: ${messageOf(error)}`
+  }
+  const { entries, damaged } = journal
+  if (entries.length === 0 && damaged === 0) return 'No journal entries yet.'
+
+  const slice = entries.slice(-Math.max(1, Math.min(count, 100)))
+  const lines = slice.map(entry => {
+    const { at, kind, loopId, ...rest } = entry
+    const detail = Object.entries(rest)
+      .map(([key, value]) => `${key}=${typeof value === 'object' ? JSON.stringify(value) : String(value)}`)
+      .join(' ')
+    const owner = loopId === null ? 'legacy' : String(loopId).slice(-6)
+    const time = typeof at === 'number' ? new Date(at).toLocaleTimeString() : '?'
+    return `${time}  ${String(kind ?? '?').padEnd(18)} [${owner}] ${detail}`
+  })
+  if (damaged > 0) lines.push(`（另有 ${damaged} 行无法解析，已跳过）`)
+  return lines.join('\n')
 }
 
 /**

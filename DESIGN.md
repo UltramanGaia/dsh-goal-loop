@@ -472,6 +472,7 @@ client 半用 `conversation.composer.dock` 的 session 标准 props 拿到 `sess
 | 验收 | `command` / `assert` / `manual` | `assert` 并入 `command`；实际只有两种，少一套没人写的 DSL |
 | 规划请求 | 未规定 | `maxTokens` 必须放进 `prepareCall` 的 config：服务端会拒绝与已解析 config 不一致的 stream |
 | 账本归属 | 未规定 | 每条 journal 记录都带 `loopId`，缺失即拒绝写入；`start` 开出的第一单也补一条 `create`，使 `start/create/verify/stop` 四类记录在任意入口下都齐全 |
+| 账本读取 | 未规定 | `readJournal()` 的契约：顺序 = 文件顺序；非 JSON 对象的行计入 `damaged` 并跳过（不抛）；没有 `loopId` 的历史记录保留为 `loopId: null`，**不**重新归属；追加前若末尾缺换行先补一个，避免崩溃留下的半行吞掉下一条 |
 
 测试：`node --test`，38 项，覆盖决策表全部 17 行、状态原子写与校验、规划器提示词与 JSON 契约、
 以及真实 `apply()` 的事件接线（跨 session 隔离、自动规划推进、非法规划停机、失败预算与租约上限）。
