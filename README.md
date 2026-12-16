@@ -122,6 +122,51 @@ v2（部分实现）：**状态条**——composer 上方的卡片栈里（Todo 
 - **半行修复**：文件末尾缺换行时，追加前先补一个，避免崩溃留下的残片吞掉下一条记录。
 <!-- goal-loop:journal-contract:end -->
 
+<!-- goal-loop:trace-contract:start -->
+## 轨迹重放
+
+`src/trace.js` 只从账本还原一条 loop 做了什么，不依赖进程内状态。
+
+| 字段 | 说明 |
+| --- | --- |
+| `loopId` | 这条轨迹属于谁；没有 `loopId` 的历史记录成组为 `null` |
+| `mission` | 第一条 `start` 里的任务文本 |
+| `startedAt` | 第一条 `start` 的时刻 |
+| `endedAt` | 收尾记录的时刻，未收尾为 `null` |
+| `complete` | 是否收尾 |
+| `endReason` | 收尾原因：`stop` 的 `reasonCode`、`done` 记为 `mission-done`、没收尾为 `unfinished` |
+| `timeline` | 全部 `kind`，严格按文件顺序 |
+| `iterations` | 每轮一条，按 `create` 出现顺序 |
+
+每轮迭代的字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `index` | 从 1 开始 |
+| `goalId` | 关联 goal |
+| `objective` | 目标 |
+| `acceptance` | 验收方式 |
+| `verification` | `pass` / `fail` / `manual`，没验过为 `null` |
+| `evidence` | 验收证据，没有为 `null` |
+| `closed` | 该轮是否验过 |
+
+```json
+{
+  "traceFields": ["loopId", "mission", "startedAt", "endedAt", "complete", "endReason", "timeline", "iterations"],
+  "iterationFields": ["index", "goalId", "objective", "acceptance", "verification", "evidence", "closed"],
+  "unfinishedEndReason": "unfinished",
+  "closingKinds": ["stop", "done"],
+  "legacyLoopId": null
+}
+```
+
+- **顺序**：`timeline` 和 `iterations` 都是文件顺序，不重排、不合并。
+- **未完成**：既没有 `stop` 也没有 `done` 的轨迹，`complete` 为 `false`，`endReason` 为 `unfinished`。
+- **未验收的轮次**：`create` 之后没有 `verify`，该轮 `closed` 为 `false`。
+- **孤儿 `verify`**：没有对应 `create` 的 `verify` 只进 `timeline`，不凭空造出迭代。
+- **legacy 分组**：没有 `loopId` 的历史记录单独成组，**不会**被算进任何真实 loop。
+<!-- goal-loop:trace-contract:end -->
+
 ## 测试
 
 ```

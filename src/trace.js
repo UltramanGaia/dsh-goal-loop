@@ -21,7 +21,9 @@ const CLOSING = new Set(['stop', 'done'])
  * @returns {object} the trajectory.
  */
 export function traceLoop(entries, loopId) {
-  const owned = entries.filter(entry => (loopId === null ? entry.loopId === null : entry.loopId === loopId))
+  // A caller may hand over raw lines that predate the loopId field; treat an
+  // absent owner the same way the journal reader does.
+  const owned = entries.filter(entry => (entry.loopId ?? null) === loopId)
   const trace = {
     loopId,
     mission: null,
@@ -81,9 +83,7 @@ export function traceLoop(entries, loopId) {
     }
   }
 
-  if (!trace.complete && trace.iterations.some(iteration => !iteration.closed)) {
-    trace.endReason = 'unfinished'
-  }
+  if (!trace.complete) trace.endReason = 'unfinished'
   return trace
 }
 

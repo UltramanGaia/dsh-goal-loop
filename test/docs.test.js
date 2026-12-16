@@ -4,10 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { appendJournal, journalFile, loopDir, readJournal } from '../src/state.js'
+import { traceAll, traceLoop } from '../src/trace.js'
 import { harness } from '../testkit/harness.js'
 
 const START = '<!-- goal-loop:journal-contract:start -->'
 const END = '<!-- goal-loop:journal-contract:end -->'
+const TRACE_START = '<!-- goal-loop:trace-contract:start -->'
+const TRACE_END = '<!-- goal-loop:trace-contract:end -->'
 
 /**
  * Read the documented journal contract out of the README.
@@ -46,6 +49,37 @@ async function runCycle(cwd) {
   await run.settle()
   run.command('stop')
   return readJournal(cwd).entries
+}
+
+
+/**
+ * Read the documented replay contract out of the README.
+ * @returns {object} the contract block.
+ */
+function readTraceContract() {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  const from = readme.indexOf(TRACE_START)
+  const to = readme.indexOf(TRACE_END)
+  assert.ok(from >= 0 && to > from, 'README must keep the trace contract markers')
+  const json = /```json\n([\s\S]*?)```/u.exec(readme.slice(from + TRACE_START.length, to))
+  assert.ok(json !== null, 'the trace section must contain a json contract block')
+  return JSON.parse(json[1])
+}
+
+/**
+ * A scripted journal: one finished loop, one abandoned loop, one legacy group.
+ * @returns {object[]} entries in file order.
+ */
+function scriptedEntries() {
+  return [
+    { at: 1, loopId: 'loop-done', kind: 'start', mission: 'finish', maxIterations: 0, until: 0, goalId: 'g1' },
+    { at: 2, loopId: 'loop-done', kind: 'create', goalId: 'g1', objective: 'one', acceptance: { kind: 'command', command: 'true' } },
+    { at: 3, loopId: 'loop-done', kind: 'verify', result: 'pass', evidence: { exitCode: 0 } },
+    { at: 4, loopId: 'loop-done', kind: 'stop', reasonCode: 'human-stop' },
+    { at: 5, loopId: 'loop-open', kind: 'start', mission: 'abandoned', maxIterations: 0, until: 0, goalId: 'g2' },
+    { at: 6, loopId: 'loop-open', kind: 'create', goalId: 'g2', objective: 'two', acceptance: { kind: 'manual' } },
+    { at: 7, kind: 'start', mission: 'legacy' },
+  ]
 }
 
 test('the documented field tables and the json contract agree', () => {
@@ -138,5 +172,54 @@ test('the documented append repair keeps a truncated tail from eating the next r
     assert.deepEqual(journal.entries.map(entry => entry.kind), ['start', 'verify'])
   } finally {
     rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('the documented trace shape is the shape traceLoop returns', () => {
+  const contract = readTraceContract()
+  const [finished] = traceAll(scriptedEntries())
+  assert.deepEqual(Object.keys(finished).sort(), [...contract.traceFields].sort())
+  for (const iteration of finished.iterations) {
+    assert.deepEqual(Object.keys(iteration).sort(), [...contract.iterationFields].sort())
+  }
+})
+
+test('the documented unfinished rule is the rule the replay applies', () => {
+  const contract = readTraceContract()
+  const traces = traceAll(scriptedEntries())
+  const abandoned = traces.find(trace => trace.loopId === 'loop-open')
+  assert.equal(abandoned.complete, false)
+  assert.equal(abandoned.endReason, contract.unfinishedEndReason)
+  assert.equal(abandoned.iterations[0].closed, false)
+
+  const finished = traces.find(trace => trace.loopId === 'loop-done')
+  assert.equal(finished.complete, true)
+})
+
+test('every documented closing kind really closes a loop', () => {
+  const contract = readTraceContract()
+  for (const kind of contract.closingKinds) {
+    const entries = [
+      { at: 1, loopId: `loop-${kind}`, kind: 'start', mission: kind },
+      { at: 2, loopId: `loop-${kind}`, kind: 'create', goalId: 'g', objective: 'x' },
+      { at: 3, loopId: `loop-${kind}`, kind },
+    ]
+    const trace = traceLoop(entries, `loop-${kind}`)
+    assert.equal(trace.complete, true, `"${kind}" must be a closing kind`)
+    assert.notEqual(trace.endReason, contract.unfinishedEndReason)
+  }
+})
+
+test('legacy lines form their documented own group and never join a loop', () => {
+  const contract = readTraceContract()
+  const traces = traceAll(scriptedEntries())
+  const legacy = traces.find(trace => trace.loopId === contract.legacyLoopId)
+  assert.ok(legacy !== undefined, 'legacy lines must form their own group')
+  assert.equal(legacy.mission, 'legacy')
+  assert.equal(legacy.complete, false)
+
+  for (const trace of traces.filter(candidate => candidate.loopId !== contract.legacyLoopId)) {
+    assert.ok(!trace.timeline.includes('legacy'), 'a real loop must not absorb legacy lines')
+    assert.notEqual(trace.mission, 'legacy')
   }
 })
