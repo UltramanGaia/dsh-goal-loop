@@ -361,9 +361,11 @@ window.__ModuleLoader__.load({
               session: String(props.sessionId),
               action: 'start',
               mission: form.mission,
-              objective: advanced ? form.objective : '',
-              acceptance: advanced ? form.acceptance : '',
-              autoAcceptance: !advanced,
+              // The loop derives the first objective from the mission and the
+              // check from the repository; neither is a thing the user states.
+              objective: '',
+              acceptance: '',
+              autoAcceptance: true,
               minutes: form.minutes,
               iterations: form.iterations,
             }),
@@ -415,48 +417,29 @@ window.__ModuleLoader__.load({
         onChange: event => update('mission', event.target.value),
         onKeyDown: event => { if (event.key === 'Enter') void submit() },
       }),
-      advanced ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
-        h('div', { style: FIELD_ROW },
-          h('span', { style: FIELD_LABEL }, '第一单'),
-          h('input', {
-            style: INPUT,
-            placeholder: '留空 = 用任务当第一单',
-            value: form.objective,
-            onChange: event => update('objective', event.target.value),
-          })),
-        h('div', { style: FIELD_ROW },
-          h('span', { style: FIELD_LABEL }, '验收命令'),
-          h('input', {
-            style: INPUT,
-            placeholder: '留空 = 自动（package.json 的 test 脚本，或 node --test）；填了才算数',
-            value: form.acceptance,
-            onChange: event => update('acceptance', event.target.value),
-            onKeyDown: event => { if (event.key === 'Enter') void submit() },
-          })),
-        h('div', { style: FIELD_ROW },
-          h('span', { style: FIELD_LABEL }, '时长'),
-          h('select', {
-            style: SELECT,
-            value: String(form.minutes),
-            onChange: event => update('minutes', Number(event.target.value)),
-          },
-          h('option', { value: '30' }, '30 分钟'),
-          h('option', { value: '60' }, '1 小时'),
-          h('option', { value: '120' }, '2 小时'),
-          h('option', { value: '240' }, '4 小时'),
-          h('option', { value: '0' }, '∞')),
-          h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '最多轮数'),
-          h('select', {
-            style: NUMBER,
-            value: String(form.iterations),
-            onChange: event => update('iterations', Number(event.target.value)),
-          },
-          h('option', { value: '3' }, '3'),
-          h('option', { value: '6' }, '6'),
-          h('option', { value: '12' }, '12'),
-          h('option', { value: '24' }, '24'),
-          h('option', { value: '0' }, '∞')),
-          h('span', { style: { flex: '1 1 auto' } }))) : null,
+      advanced ? h('div', { style: FIELD_ROW },
+        h('span', { style: FIELD_LABEL }, '时长'),
+        h('select', {
+          style: SELECT,
+          value: String(form.minutes),
+          onChange: event => update('minutes', Number(event.target.value)),
+        },
+        h('option', { value: '30' }, '30 分钟'),
+        h('option', { value: '60' }, '1 小时'),
+        h('option', { value: '120' }, '2 小时'),
+        h('option', { value: '240' }, '4 小时'),
+        h('option', { value: '0' }, '∞')),
+        h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '最多轮数'),
+        h('select', {
+          style: NUMBER,
+          value: String(form.iterations),
+          onChange: event => update('iterations', Number(event.target.value)),
+        },
+        h('option', { value: '3' }, '3'),
+        h('option', { value: '6' }, '6'),
+        h('option', { value: '12' }, '12'),
+        h('option', { value: '24' }, '24'),
+        h('option', { value: '0' }, '∞'))) : null,
       h('div', { style: { ...FIELD_ROW } },
         h('button', {
           type: 'button',
@@ -589,33 +572,24 @@ window.__ModuleLoader__.load({
 
     const STAY = '-1'
 
-    /** Mid-flight edit: mission, the open check, and the lease. */
+    /** Mid-flight edit: the mission and the two loop knobs. */
     function EditForm(props) {
       const status = props.status
-      const current = status.iteration.current
       const [mission, setMission] = React.useState(status.mission)
-      const [acceptance, setAcceptance] = React.useState(
-        current !== null && current.acceptance !== null && typeof current.acceptance.command === 'string'
-          ? current.acceptance.command
-          : '',
-      )
       const [minutes, setMinutes] = React.useState(STAY)
       const [iterations, setIterations] = React.useState(STAY)
       const [error, setError] = React.useState(null)
       const [pending, setPending] = React.useState(false)
 
-      const initial = React.useMemo(() => ({ mission: status.mission, acceptance }), [])
-      const dirty = mission !== initial.mission
-        || acceptance !== initial.acceptance
-        || minutes !== STAY
-        || iterations !== STAY
+      const initial = React.useMemo(() => ({ mission: status.mission }), [])
+      const dirty = mission !== initial.mission || minutes !== STAY || iterations !== STAY
       const canSave = dirty && !pending
 
       async function submit() {
         if (!canSave) return
         setPending(true)
         setError(null)
-        const payload = { mission, acceptance }
+        const payload = { mission }
         if (minutes !== STAY) payload.minutes = Number(minutes)
         if (iterations !== STAY) payload.iterations = Number(iterations)
         try {
@@ -637,14 +611,12 @@ window.__ModuleLoader__.load({
           if (event.key === 'Escape') props.onCancel()
         },
       },
-      h('div', { style: { display: 'flex', gap: '8px' } },
-        h('input', { style: mini, placeholder: '使命', value: mission, onChange: event => setMission(event.target.value) }),
-        h('input', {
-          style: mini,
-          placeholder: '验收命令（留空 = 人工判定）',
-          value: acceptance,
-          onChange: event => setAcceptance(event.target.value),
-        })),
+      h('input', {
+        style: mini,
+        placeholder: '使命',
+        value: mission,
+        onChange: event => setMission(event.target.value),
+      }),
       h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
         h('select', { style: { ...mini, flex: '0 0 128px', colorScheme: 'light dark' }, value: minutes, onChange: event => setMinutes(event.target.value) },
           h('option', { value: STAY }, '时长：不变'),
