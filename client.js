@@ -157,7 +157,7 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M4.7 5.1l.6 7.2h5.4l.6-7.2' }))
     }
 
-    const ACTIONS = { display: 'flex', alignItems: 'center', gap: '8px', flex: 'none' }
+    const ACTIONS = { display: 'flex', alignItems: 'center', gap: '8px', flex: 'none', marginLeft: 'auto' }
 
     /** Tone of the leading glyph, following the loop's own state machine. */
     function toneOf(status) {
@@ -719,7 +719,7 @@ window.__ModuleLoader__.load({
             ? { ...BAR, height: 'auto', flexDirection: 'column', alignItems: 'stretch', gap: '2px', padding: '6px 8px 8px 12px' }
             : BAR,
         },
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minHeight: '24px' } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minHeight: '24px', width: '100%' } },
           h(LoopGlyph, { color: TONE[tone] }),
           h('span', { style: LABEL }, labelOf(status)),
           h('span', {
