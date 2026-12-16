@@ -61,12 +61,12 @@ window.__ModuleLoader__.load({
     }
 
     /** Send one stop/resume command to the host route. */
-    async function act(sessionId, action) {
+    async function act(sessionId, action, extra) {
       const response = await fetch('/goal-loop/status', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ session: String(sessionId), action }),
+        body: JSON.stringify({ session: String(sessionId), action, ...(extra ?? {}) }),
       })
       let payload = null
       try {
@@ -130,6 +130,18 @@ window.__ModuleLoader__.load({
       }, children)
     }
 
+    /** Close glyph. */
+    function CrossGlyph() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', 'aria-hidden': true, style: { display: 'block' } },
+        h('path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7' }))
+    }
+
+    /** Pencil glyph for the hand-off form. */
+    function PencilGlyph() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
+        h('path', { d: 'M10.4 2.9 13.1 5.6 6.2 12.5 2.9 13.1 3.5 9.8z' }))
+    }
+
     /** Trash glyph for clearing a finished record. */
     function TrashGlyph() {
       return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, style: { display: 'block' } },
@@ -171,10 +183,10 @@ window.__ModuleLoader__.load({
         : `第 ${status.iteration.index} 轮`
       if (status.goto !== null) return `${status.goto.reasonCode} — ${clip(status.goto.question, MAX_DETAIL)}`
       if (status.status === 'running') {
-        const goal = status.goal === null
+        const current = status.iteration.current === null
           ? '当前无目标'
-          : `目标 ${status.goal.phase}/${status.goal.activation} ${status.goal.roundsStarted}/${status.goal.maxGoalRounds}`
-        return `${round} · ${goal}`
+          : status.iteration.current.objective
+        return `${round} · ${clip(current, MAX_DETAIL)}`
       }
       const reason = status.stop === null ? status.status : status.stop.reasonCode
       return status.stop === null ? reason : `${reason} — ${clip(status.stop.message, MAX_DETAIL)}`
@@ -296,8 +308,8 @@ window.__ModuleLoader__.load({
       font: 'inherit',
       outline: 'none',
     }
-    const SELECT = { ...INPUT, flex: '0 0 96px' }
-    const NUMBER = { ...INPUT, flex: '0 0 72px' }
+    const SELECT = { ...INPUT, flex: '0 0 96px', colorScheme: 'light dark' }
+    const NUMBER = { ...INPUT, flex: '0 0 72px', colorScheme: 'light dark' }
     const TEXT_BUTTON = {
       boxSizing: 'border-box',
       height: '28px',
@@ -364,15 +376,20 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return h('div', { style: { ...DOCK } },
+      return h('div', {
+        style: { ...DOCK },
+        onKeyDown: event => { if (event.key === 'Escape') setFormOpen(false) },
+      },
         h('div', { style: { ...BAR, height: 'auto', flexDirection: 'column', alignItems: 'stretch', padding: '10px 12px', gap: '8px' } },
           h('div', { style: { ...FIELD_ROW } },
-            h('span', { style: { ...LABEL, flex: '1 1 auto' } }, '启动目标循环')),
+            h('span', { style: { ...LABEL, flex: '1 1 auto' } }, '启动目标循环'),
+            h(IconButton, { label: '关闭', onClick: () => setFormOpen(false) }, h(CrossGlyph))),
           h('div', { style: FIELD_ROW },
             h('span', { style: FIELD_LABEL }, '任务'),
             h('input', {
               style: INPUT,
               placeholder: '一句话：要达成什么',
+              autoFocus: true,
               value: form.mission,
               onChange: event => update('mission', event.target.value),
               onKeyDown: event => { if (event.key === 'Enter') void submit() },
@@ -465,13 +482,90 @@ window.__ModuleLoader__.load({
       }, h(LoopGlyph, { color: 'currentColor' }))
     }
 
+
+    /** Inline hand-off, shown while the loop is waiting for a human. */
+    function NextForm(props) {
+      const [objective, setObjective] = React.useState('')
+      const [acceptance, setAcceptance] = React.useState('')
+      const [error, setError] = React.useState(null)
+      const [pending, setPending] = React.useState(false)
+
+      async function submit() {
+        if (pending) return
+        if (objective.trim().length === 0) {
+          setError('先写一个目标')
+          return
+        }
+        setPending(true)
+        setError(null)
+        try {
+          const result = await act(props.sessionId, 'next', { objective, acceptance })
+          if (!result.ok) setError(result.text)
+          else {
+            setObjective('')
+            setAcceptance('')
+            props.onDone()
+          }
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        } finally {
+          setPending(false)
+        }
+      }
+
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '2px' } },
+        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+          h('input', {
+            style: { ...INPUT, height: '26px', fontSize: '12px' },
+            placeholder: '下一个目标…',
+            value: objective,
+            autoFocus: true,
+            onChange: event => setObjective(event.target.value),
+            onKeyDown: event => {
+              if (event.key === 'Enter') void submit()
+              if (event.key === 'Escape') props.onCancel()
+            },
+          }),
+          h('input', {
+            style: { ...INPUT, height: '26px', fontSize: '12px', flex: '0 0 38%' },
+            placeholder: '验收命令（可选）',
+            value: acceptance,
+            onChange: event => setAcceptance(event.target.value),
+            onKeyDown: event => {
+              if (event.key === 'Enter') void submit()
+              if (event.key === 'Escape') props.onCancel()
+            },
+          }),
+          h('button', {
+            type: 'button',
+            style: { ...PRIMARY_BUTTON, height: '26px', padding: '0 10px', fontSize: '12px', opacity: pending ? 0.6 : 1 },
+            disabled: pending,
+            onClick: () => { void submit() },
+          }, pending ? '交单中…' : '交单'),
+          h('button', {
+            type: 'button',
+            style: { ...TEXT_BUTTON, height: '26px', padding: '0 8px', fontSize: '12px' },
+            onClick: props.onCancel,
+          }, '取消')),
+        error === null ? null : h('div', {
+          style: { fontSize: '12px', lineHeight: '16px', color: 'var(--dsw-alias-state-error-primary)' },
+        }, error))
+    }
+
     /** The dock card itself. */
     function GoalLoopDock(props) {
       const [tick, setTick] = React.useState(0)
       const [pending, setPending] = React.useState(null)
       const [error, setError] = React.useState(null)
+      const [handoff, setHandoff] = React.useState(false)
       const open = useFormOpen()
       const status = useStatus(props.sessionId, tick)
+
+      // A new escalation starts collapsed; an answered one closes itself.
+      const escalationAt = status !== null && status.active === true && status.goto !== null
+        ? status.goto.reasonCode + '@' + String(status.iteration.index)
+        : null
+      React.useEffect(() => { setHandoff(false) }, [escalationAt])
       if (open) return h(GoalLoopForm, { sessionId: props.sessionId })
       if (status === null || status.active !== true) return null
 
@@ -481,12 +575,15 @@ window.__ModuleLoader__.load({
       const canResume = status.status !== 'running' && status.status !== 'done'
       const canStop = status.status === 'running' || status.goto !== null
       const canClear = status.status !== 'running'
+      const diagnostics = status.goal === null
+        ? '无目标'
+        : `目标 ${status.goal.phase}/${status.goal.activation} · ${status.goal.roundsStarted}/${status.goal.maxGoalRounds} 轮`
       const tip = [
         `任务：${status.mission}`,
         detail,
-        status.goto === null
-          ? '全部命令：/goal-loop status'
-          : '详情：/goal-loop status　　继续：/goal-loop resume',
+        diagnostics,
+        `迭代 ${status.iteration.index}${status.iteration.total === 0 ? '' : `/${status.iteration.total}`}`,
+        '详情：/goal-loop status',
       ].join('\n')
 
       async function run(action) {
@@ -504,8 +601,15 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const expanded = handoff && status.goto !== null
+
       return h('div', { style: DOCK, 'data-goal-loop': status.loopId },
-        h('div', { style: BAR, title: tip, role: 'status' },
+        h('div', {
+          style: expanded
+            ? { ...BAR, height: 'auto', flexDirection: 'column', alignItems: 'stretch', gap: '2px', padding: '6px 8px 8px 12px' }
+            : BAR,
+        },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', minHeight: '24px' } },
           h(LoopGlyph, { color: TONE[tone] }),
           h('span', { style: LABEL }, labelOf(status)),
           h('span', {
@@ -515,6 +619,11 @@ window.__ModuleLoader__.load({
           }, error === null ? detail : error),
           trailing === null ? null : h('span', { style: TRAILING }, trailing),
           h('span', { style: ACTIONS },
+            status.goto === null ? null : h(IconButton, {
+              label: '交入下一个目标',
+              disabled: pending !== null,
+              onClick: () => setHandoff(value => !value),
+            }, h(PencilGlyph)),
             canResume ? h(IconButton, {
               label: '继续这个循环',
               disabled: pending !== null,
@@ -529,7 +638,12 @@ window.__ModuleLoader__.load({
               label: '清除这条循环记录（账本流水保留）',
               disabled: pending !== null,
               onClick: () => { void run('clear') },
-            }, h(TrashGlyph)) : null)))
+            }, h(TrashGlyph)) : null)),
+        expanded ? h(NextForm, {
+          sessionId: props.sessionId,
+          onDone: () => { setHandoff(false); setTick(value => value + 1) },
+          onCancel: () => setHandoff(false),
+        }) : null))
     }
 
     return {
