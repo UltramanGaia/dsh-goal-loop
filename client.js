@@ -346,12 +346,10 @@ window.__ModuleLoader__.load({
 
       const update = (key, value) => setForm(current => ({ ...current, [key]: value }))
 
+      const canStart = form.mission.trim().length > 0 && !pending
+
       async function submit() {
-        if (pending) return
-        if (form.mission.trim().length === 0) {
-          setError('先写一句任务：要达成什么')
-          return
-        }
+        if (!canStart) return
         setPending(true)
         setError(null)
         try {
@@ -449,8 +447,12 @@ window.__ModuleLoader__.load({
             }, '取消'),
             h('button', {
               type: 'button',
-              style: { ...PRIMARY_BUTTON, opacity: pending ? 0.6 : 1, cursor: pending ? 'default' : 'pointer' },
-              disabled: pending,
+              style: {
+                ...PRIMARY_BUTTON,
+                opacity: canStart ? 1 : 0.4,
+                cursor: canStart ? 'pointer' : 'default',
+              },
+              disabled: !canStart,
               onClick: () => { void submit() },
             }, pending ? '启动中…' : '开始')),
           error === null ? null : h('div', {
@@ -497,12 +499,10 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState(null)
       const [pending, setPending] = React.useState(false)
 
+      const canSubmit = objective.trim().length > 0 && !pending
+
       async function submit() {
-        if (pending) return
-        if (objective.trim().length === 0) {
-          setError('先写一个目标')
-          return
-        }
+        if (!canSubmit) return
         setPending(true)
         setError(null)
         try {
@@ -545,8 +545,15 @@ window.__ModuleLoader__.load({
           }),
           h('button', {
             type: 'button',
-            style: { ...PRIMARY_BUTTON, height: '26px', padding: '0 10px', fontSize: '12px', opacity: pending ? 0.6 : 1 },
-            disabled: pending,
+            style: {
+              ...PRIMARY_BUTTON,
+              height: '26px',
+              padding: '0 10px',
+              fontSize: '12px',
+              opacity: canSubmit ? 1 : 0.4,
+              cursor: canSubmit ? 'pointer' : 'default',
+            },
+            disabled: !canSubmit,
             onClick: () => { void submit() },
           }, pending ? '交单中…' : '交单'),
           h('button', {
@@ -577,8 +584,15 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState(null)
       const [pending, setPending] = React.useState(false)
 
+      const initial = React.useMemo(() => ({ mission: status.mission, acceptance }), [])
+      const dirty = mission !== initial.mission
+        || acceptance !== initial.acceptance
+        || minutes !== STAY
+        || iterations !== STAY
+      const canSave = dirty && !pending
+
       async function submit() {
-        if (pending) return
+        if (!canSave) return
         setPending(true)
         setError(null)
         const payload = { mission, acceptance }
@@ -629,8 +643,16 @@ window.__ModuleLoader__.load({
         h('button', { type: 'button', style: { ...TEXT_BUTTON, height: '26px', padding: '0 8px', fontSize: '12px' }, onClick: props.onCancel }, '取消'),
         h('button', {
           type: 'button',
-          style: { ...PRIMARY_BUTTON, height: '26px', padding: '0 10px', fontSize: '12px', opacity: pending ? 0.6 : 1 },
-          disabled: pending,
+          style: {
+            ...PRIMARY_BUTTON,
+            height: '26px',
+            padding: '0 10px',
+            fontSize: '12px',
+            opacity: canSave ? 1 : 0.4,
+            cursor: canSave ? 'pointer' : 'default',
+          },
+          disabled: !canSave,
+          title: dirty ? '保存修改' : '没有改动',
           onClick: () => { void submit() },
         }, pending ? '保存中…' : '保存')),
       error === null ? null : h('div', {
