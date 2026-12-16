@@ -120,8 +120,8 @@ window.__ModuleLoader__.load({
           padding: 0,
           border: 0,
           borderRadius: '999px',
-          background: active ? 'var(--dsw-alias-interactive-bg-hover)' : 'transparent',
-          color: active ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-label-tertiary)',
+          background: active ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
+          color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
           cursor: disabled ? 'default' : 'pointer',
           opacity: disabled ? 0.4 : 1,
           flex: 'none',
@@ -149,10 +149,10 @@ window.__ModuleLoader__.load({
     }
 
     const TONE = {
-      running: 'var(--dsw-alias-success, #2f7d63)',
-      attention: 'var(--dsw-alias-warning, #c9820a)',
-      done: 'var(--dsw-alias-brand, #3b6fd4)',
-      idle: 'var(--dsw-alias-label-tertiary, #8b93a1)',
+      running: 'var(--dsw-alias-state-success-primary)',
+      attention: 'var(--dsw-alias-state-warn-primary)',
+      done: 'var(--dsw-alias-brand-primary)',
+      idle: 'var(--dsw-alias-state-idle-primary)',
     }
 
     /** Strip label for the loop's phase. */
@@ -182,6 +182,26 @@ window.__ModuleLoader__.load({
     function trailingOf(status) {
       if (status.status !== 'running' || status.goto !== null) return null
       return remaining(status)
+    }
+
+    let formOpen = false
+    const formListeners = new Set()
+
+    /** Open or close the start form for every mounted surface. */
+    function setFormOpen(next) {
+      formOpen = next
+      for (const listener of formListeners) listener()
+    }
+
+    /** Subscribe to the shared form-open flag. */
+    function useFormOpen() {
+      const [open, setOpen] = React.useState(formOpen)
+      React.useEffect(() => {
+        const listener = () => setOpen(formOpen)
+        formListeners.add(listener)
+        return () => { formListeners.delete(listener) }
+      }, [])
+      return open
     }
 
     /** The small loop glyph, drawn in the leading tone colour. */
@@ -237,7 +257,7 @@ window.__ModuleLoader__.load({
       minWidth: 0,
       fontSize: '13px',
       lineHeight: '20px',
-      color: 'var(--dsw-alias-label-primary-dimmed)',
+      color: 'var(--dsw-alias-label-secondary)',
       overflow: 'hidden',
       textOverflow: 'ellipsis',
       whiteSpace: 'nowrap',
@@ -246,8 +266,199 @@ window.__ModuleLoader__.load({
       flex: 'none',
       fontSize: '12px',
       lineHeight: '24px',
-      color: 'var(--dsw-alias-label-tertiary)',
+      color: 'var(--dsw-alias-label-secondary)',
+      opacity: 0.7,
       fontVariantNumeric: 'tabular-nums',
+    }
+
+
+    const FIELD_ROW = { display: 'flex', alignItems: 'center', gap: '10px' }
+    const FIELD_LABEL = {
+      flex: '0 0 62px',
+      fontSize: '12px',
+      lineHeight: '20px',
+      color: 'var(--dsw-alias-label-secondary)',
+    }
+    const INPUT = {
+      boxSizing: 'border-box',
+      flex: '1 1 auto',
+      minWidth: 0,
+      height: '28px',
+      padding: '0 8px',
+      border: '1px solid var(--dsw-alias-border-l1)',
+      borderRadius: 'var(--dsw-radius-sm, 6px)',
+      background: 'var(--dsw-alias-bg-layer-1)',
+      color: 'var(--dsw-alias-label-primary)',
+      fontSize: '13px',
+      lineHeight: '20px',
+      font: 'inherit',
+      outline: 'none',
+    }
+    const SELECT = { ...INPUT, flex: '0 0 96px' }
+    const NUMBER = { ...INPUT, flex: '0 0 72px' }
+    const TEXT_BUTTON = {
+      boxSizing: 'border-box',
+      height: '28px',
+      padding: '0 12px',
+      border: '1px solid var(--dsw-alias-border-l1)',
+      borderRadius: 'var(--dsw-radius-sm, 6px)',
+      background: 'transparent',
+      color: 'var(--dsw-alias-label-primary)',
+      fontSize: '13px',
+      cursor: 'pointer',
+    }
+    const PRIMARY_BUTTON = {
+      ...TEXT_BUTTON,
+      border: '1px solid var(--dsw-alias-brand-primary)',
+      background: 'var(--dsw-alias-brand-primary)',
+      color: 'var(--dsw-alias-bg-base)',
+      fontWeight: 500,
+    }
+
+    const EMPTY_FORM = { mission: '', objective: '', acceptance: '', minutes: 60, iterations: 6 }
+
+    /** The start form: every value that the slash command takes as flags. */
+    function GoalLoopForm(props) {
+      const [form, setForm] = React.useState(EMPTY_FORM)
+      const [error, setError] = React.useState(null)
+      const [pending, setPending] = React.useState(false)
+
+      const update = (key, value) => setForm(current => ({ ...current, [key]: value }))
+
+      async function submit() {
+        if (pending) return
+        if (form.mission.trim().length === 0) {
+          setError('先写一句任务：要达成什么')
+          return
+        }
+        setPending(true)
+        setError(null)
+        try {
+          const response = await fetch('/goal-loop/status', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              session: String(props.sessionId),
+              action: 'start',
+              mission: form.mission,
+              objective: form.objective,
+              acceptance: form.acceptance,
+              minutes: form.minutes,
+              iterations: form.iterations,
+            }),
+          })
+          const payload = await response.json().catch(() => null)
+          if (response.ok && payload !== null && payload.ok === true) {
+            setForm(EMPTY_FORM)
+            setFormOpen(false)
+          } else {
+            setError(payload !== null && typeof payload.text === 'string' ? payload.text : `HTTP ${response.status}`)
+          }
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        } finally {
+          setPending(false)
+        }
+      }
+
+      return h('div', { style: { ...DOCK } },
+        h('div', { style: { ...BAR, height: 'auto', flexDirection: 'column', alignItems: 'stretch', padding: '10px 12px', gap: '8px' } },
+          h('div', { style: { ...FIELD_ROW } },
+            h('span', { style: { ...LABEL, flex: '1 1 auto' } }, '启动目标循环'),
+            h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '到点自动停')),
+          h('div', { style: FIELD_ROW },
+            h('span', { style: FIELD_LABEL }, '任务'),
+            h('input', {
+              style: INPUT,
+              placeholder: '一句话：要达成什么',
+              value: form.mission,
+              onChange: event => update('mission', event.target.value),
+              onKeyDown: event => { if (event.key === 'Enter') void submit() },
+            })),
+          h('div', { style: FIELD_ROW },
+            h('span', { style: FIELD_LABEL }, '第一单'),
+            h('input', {
+              style: INPUT,
+              placeholder: '可选：现在就做的那件事（留空 = 用任务当第一单）',
+              value: form.objective,
+              onChange: event => update('objective', event.target.value),
+            })),
+          h('div', { style: FIELD_ROW },
+            h('span', { style: FIELD_LABEL }, '验收命令'),
+            h('input', {
+              style: INPUT,
+              placeholder: '可选：退出码 0 即通过，例如 pnpm test',
+              value: form.acceptance,
+              onChange: event => update('acceptance', event.target.value),
+              onKeyDown: event => { if (event.key === 'Enter') void submit() },
+            })),
+          h('div', { style: FIELD_ROW },
+            h('span', { style: FIELD_LABEL }, '时长'),
+            h('select', {
+              style: SELECT,
+              value: String(form.minutes),
+              onChange: event => update('minutes', Number(event.target.value)),
+            },
+            h('option', { value: '30' }, '30 分钟'),
+            h('option', { value: '60' }, '1 小时'),
+            h('option', { value: '120' }, '2 小时'),
+            h('option', { value: '240' }, '4 小时')),
+            h('span', { style: { ...FIELD_LABEL, flex: '0 0 auto' } }, '最多轮数'),
+            h('input', {
+              style: NUMBER,
+              type: 'number',
+              min: 1,
+              max: 50,
+              value: String(form.iterations),
+              onChange: event => update('iterations', Number(event.target.value)),
+            }),
+            h('span', { style: { flex: '1 1 auto' } }),
+            h('button', {
+              type: 'button',
+              style: TEXT_BUTTON,
+              onClick: () => setFormOpen(false),
+            }, '取消'),
+            h('button', {
+              type: 'button',
+              style: { ...PRIMARY_BUTTON, opacity: pending ? 0.6 : 1, cursor: pending ? 'default' : 'pointer' },
+              disabled: pending,
+              onClick: () => { void submit() },
+            }, pending ? '启动中…' : '开始')),
+          error === null ? null : h('div', {
+            style: { fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)' },
+          }, error)))
+    }
+
+    /** Composer tool-row trigger for the start form. */
+    function GoalLoopTrigger(props) {
+      const open = useFormOpen()
+      const [hovered, setHovered] = React.useState(false)
+      const active = hovered || open
+      return h('button', {
+        type: 'button',
+        title: open ? '收起启动表单' : '启动目标循环',
+        'aria-label': '启动目标循环',
+        'aria-pressed': open,
+        onClick: () => setFormOpen(!open),
+        onMouseEnter: () => setHovered(true),
+        onMouseLeave: () => setHovered(false),
+        style: {
+          boxSizing: 'border-box',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: '28px',
+          height: '28px',
+          padding: 0,
+          border: 0,
+          borderRadius: '999px',
+          background: active ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
+          color: active ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+          cursor: 'pointer',
+          flex: 'none',
+        },
+      }, h(LoopGlyph, { color: 'currentColor' }))
     }
 
     /** The dock card itself. */
@@ -255,7 +466,9 @@ window.__ModuleLoader__.load({
       const [tick, setTick] = React.useState(0)
       const [pending, setPending] = React.useState(null)
       const [error, setError] = React.useState(null)
+      const open = useFormOpen()
       const status = useStatus(props.sessionId, tick)
+      if (open) return h(GoalLoopForm, { sessionId: props.sessionId })
       if (status === null || status.active !== true) return null
 
       const tone = toneOf(status)
@@ -323,6 +536,11 @@ window.__ModuleLoader__.load({
           id: 'goal-loop-status',
           order: 15,
         }, GoalLoopDock))
+        ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+          name: 'conversation.input.left',
+          id: 'goal-loop-start',
+          order: 15,
+        }, GoalLoopTrigger))
       },
     }
   },

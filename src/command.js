@@ -495,3 +495,50 @@ export function resumeLoop(ctx, control, agent, cwd) {
     text: `Loop resumed (iteration ${state.iterations.length}/${state.lease.maxIterations}).`,
   }
 }
+
+/**
+ * Start a loop from structured fields instead of command text.
+ * Shared with the Web start form so both surfaces apply the same rules.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {object} control - controller seam.
+ * @param {object} agent - live agent.
+ * @param {string} cwd - working directory.
+ * @param {{mission: string, objective?: string, acceptance?: string, minutes?: number, iterations?: number}} form - validated form values.
+ * @returns {{kind: string, text: string}} result.
+ */
+export function startLoopForm(ctx, control, agent, cwd, form) {
+  const flags = {
+    until: `${Math.max(1, Math.min(600, Math.round(Number(form.minutes) || 60)))}m`,
+    iterations: String(Math.max(1, Math.min(50, Math.round(Number(form.iterations) || 6)))),
+  }
+  if (typeof form.objective === 'string' && form.objective.trim().length > 0) flags.next = form.objective.trim()
+  if (typeof form.acceptance === 'string' && form.acceptance.trim().length > 0) flags.accept = form.acceptance.trim()
+  return start(ctx, control, {
+    agent,
+    cwd,
+    args: [String(form.mission ?? '').trim()],
+    flags,
+    state: control.readLoop(cwd),
+  })
+}
+
+/**
+ * Hand in the next objective from structured fields instead of command text.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {object} control - controller seam.
+ * @param {object} agent - live agent.
+ * @param {string} cwd - working directory.
+ * @param {{objective: string, acceptance?: string}} form - validated form values.
+ * @returns {{kind: string, text: string}} result.
+ */
+export function nextLoopForm(ctx, control, agent, cwd, form) {
+  const flags = {}
+  if (typeof form.acceptance === 'string' && form.acceptance.trim().length > 0) flags.accept = form.acceptance.trim()
+  return next(ctx, control, {
+    agent,
+    cwd,
+    args: [String(form.objective ?? '').trim()],
+    flags,
+    state: control.readLoop(cwd),
+  })
+}

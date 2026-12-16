@@ -15,7 +15,7 @@ import { decide, LIMITS } from './decide.js'
 import { createPlanner, workspaceSnapshot } from './planner.js'
 import { appendJournal, loadState, removeState, saveState, toLoopView } from './state.js'
 import { buildStatus } from './status.js'
-import { registerGoalLoopCommand, resumeLoop, stopLoop } from './command.js'
+import { nextLoopForm, registerGoalLoopCommand, resumeLoop, startLoopForm, stopLoop } from './command.js'
 
 export const name = 'goal-loop'
 export const inject = ['agents', 'goals', 'commands']
@@ -668,7 +668,11 @@ export function apply(ctx) {
           ? stopLoop(ctx, control, agent, cwd)
           : body.action === 'clear'
             ? clearLoop(cwd, state, agent, control)
-            : { kind: 'error', text: `unknown action "${String(body.action)}"` }
+            : body.action === 'start'
+              ? startLoopForm(ctx, control, agent, cwd, body)
+              : body.action === 'next'
+                ? nextLoopForm(ctx, control, agent, cwd, body)
+                : { kind: 'error', text: `unknown action "${String(body.action)}"` }
       send(result.kind === 'success' ? 200 : 409, { ok: result.kind === 'success', text: result.text })
       return
     }

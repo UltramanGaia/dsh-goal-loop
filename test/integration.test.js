@@ -491,3 +491,71 @@ test('a finished loop can be cleared, a running one cannot', async () => {
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+test('the start form opens a loop without any command text', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    const run = harness(cwd)
+    const started = await run.request('POST', '/goal-loop/status', {
+      session: 'session-1',
+      action: 'start',
+      mission: '补一份示例文档',
+      objective: '写 EXAMPLES.md',
+      acceptance: 'true',
+      minutes: 45,
+      iterations: 3,
+    })
+    assert.equal(started.statusCode, 200)
+    assert.equal(started.json.ok, true)
+
+    const state = run.state()
+    assert.equal(state.status, 'running')
+    assert.equal(state.lease.maxIterations, 3)
+    assert.equal(state.iterations[0].objective, '写 EXAMPLES.md')
+    assert.deepEqual(state.iterations[0].acceptance, { kind: 'command', command: 'true' })
+    assert.ok(state.lease.until - state.lease.startedAt === 45 * 60 * 1000)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('the form rejects a start while a loop is already running', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    const run = harness(cwd)
+    run.command('start "first" --iterations 2 --next "work"')
+    const again = await run.request('POST', '/goal-loop/status', {
+      session: 'session-1',
+      action: 'start',
+      mission: 'second',
+    })
+    assert.equal(again.statusCode, 409)
+    assert.equal(again.json.ok, false)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('the next form hands in an objective with its own acceptance', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'goal-loop-int-'))
+  try {
+    const run = harness(cwd)
+    run.command('start "mission" --iterations 4 --next "first" --accept "true"')
+    run.goals.store.get(run.agent.id).phase = 'complete'
+    run.emit('goal/changed', { agent: run.agent, change: { operation: 'complete' } })
+    await run.settle()
+
+    const next = await run.request('POST', '/goal-loop/status', {
+      session: 'session-1',
+      action: 'next',
+      objective: 'second phase',
+      acceptance: 'true',
+    })
+    assert.equal(next.statusCode, 200)
+    assert.equal(next.json.ok, true)
+    assert.equal(run.state().iterations.length, 2)
+    assert.equal(run.goals.store.get(run.agent.id).objective, 'second phase')
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
