@@ -445,6 +445,34 @@ window.__ModuleLoader__.load({
       h('div', { style: { color: 'var(--dsw-alias-label-secondary)' } }, `任务：${status.mission}`))
     }
 
+    /** Composer trigger that opens the right-panel tab. */
+    function GoalLoopTrigger(props) {
+      const [hovered, setHovered] = React.useState(false)
+      return h('button', {
+        type: 'button',
+        title: '目标循环',
+        'aria-label': '打开目标循环面板',
+        onClick: () => openPanel(props.sessionId),
+        onMouseEnter: () => setHovered(true),
+        onMouseLeave: () => setHovered(false),
+        style: {
+          boxSizing: 'border-box',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: '28px',
+          height: '28px',
+          padding: 0,
+          border: 0,
+          borderRadius: '999px',
+          background: hovered ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
+          color: hovered ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
+          cursor: 'pointer',
+          flex: 'none',
+        },
+      }, h(LoopGlyph, { color: 'currentColor' }))
+    }
+
     /** The dock card itself. */
     function GoalLoopDock(props) {
       const [tick, setTick] = React.useState(0)
