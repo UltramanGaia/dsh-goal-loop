@@ -40,3 +40,18 @@ test('the register call is skipped when the right Sidebar is absent', () => {
   const names = client.registrations.map(entry => entry.name).sort()
   assert.deepEqual(names, ['conversation.input.dock', 'conversation.input.left'])
 })
+
+test('the tab services are taken from an inject scope, not the service directory', () => {
+  // Reflect-provided services are absent from ctx.get; only an inject scope exposes them.
+  const visible = { sessions: services().sessions }
+  const client = loadClient({
+    services: {
+      ...visible,
+      get: undefined,
+      sidebarRightTabs: services().sidebarRightTabs,
+      sidebarRight: services().sidebarRight,
+    },
+  })
+  assert.deepEqual(client.errors, [])
+  assert.ok(client.registrations.some(entry => entry.key === 'dsh-goal-loop'), 'the tab body must register')
+})

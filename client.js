@@ -596,20 +596,36 @@ window.__ModuleLoader__.load({
           order: 15,
         }, GoalLoopTrigger))
 
-        clientSidebarRight = ctx.get?.('sidebarRight')
-        const tabs = ctx.get?.('sidebarRightTabs')
-        if (tabs !== undefined && clientSidebarRight !== undefined) {
-          ctx.effect(() => tabs.register({ id: PANEL_ID, kind: PANEL_ID }))
-          ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-            name: 'sidebar.right.pane.tab',
-            key: PANEL_ID,
-          }, GoalLoopPanel))
-          ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
-            name: 'sidebar.right.pane.tab.title',
-            key: PANEL_ID,
-          }, GoalLoopPanelTitle))
-        } else {
-          console.error('goal-loop: the right Sidebar is not composed; the panel is unavailable')
+        // Reflect-provided services are not in the plain service directory:
+        // they must be taken through an inject scope, as other client plugins do.
+        if (typeof ctx.inject === 'function') {
+          ctx.inject(['sidebarRightTabs'], scope => {
+            const disposers = []
+            try {
+              disposers.push(scope.sidebarRightTabs.register({
+                id: PANEL_ID,
+                kind: PANEL_ID,
+                title: () => '目标循环',
+              }))
+              disposers.push(scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
+                name: 'sidebar.right.pane.tab',
+                key: PANEL_ID,
+              }, GoalLoopPanel)))
+              disposers.push(scope.slots.inject('sidebar.right.pane.tab.title', () => scope.slots.register({
+                name: 'sidebar.right.pane.tab.title',
+                key: PANEL_ID,
+              }, GoalLoopPanelTitle)))
+            } catch (error) {
+              console.error('goal-loop: cannot register the right-panel tab', error)
+            }
+            return () => {
+              for (const dispose of disposers) dispose()
+            }
+          })
+          ctx.inject(['sidebarRight'], scope => {
+            clientSidebarRight = scope.sidebarRight
+            return () => { clientSidebarRight = undefined }
+          })
         }
       },
     }

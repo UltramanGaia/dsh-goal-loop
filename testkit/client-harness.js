@@ -59,6 +59,19 @@ export function loadClient({ services = {}, react } = {}) {
 
   const ctx = {
     get: name => services[name],
+    inject(dependencies, callback) {
+      const missing = dependencies.filter(name => services[name] === undefined)
+      if (missing.length > 0) return () => {}
+      const scope = { ...ctx, ...Object.fromEntries(dependencies.map(name => [name, services[name]])) }
+      try {
+        const dispose = callback(scope)
+        if (typeof dispose !== 'function') errors.push(new Error(`inject(${dependencies.join(',')}) returned no disposer`))
+        return typeof dispose === 'function' ? dispose : () => {}
+      } catch (error) {
+        errors.push(error)
+        return () => {}
+      }
+    },
     effect(callback) {
       try {
         const dispose = callback()
