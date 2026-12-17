@@ -401,6 +401,16 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Speak one instruction into the session as the user. */
+    async function say(sessionId, text) {
+      const binding = clientSessions?.binding?.(sessionId)
+      if (binding === undefined) throw new Error('会话尚未就绪')
+      const result = await binding.session.prompt([{ type: 'text', text }], 'queue')
+      if (result !== null && typeof result === 'object' && result.ok === false) {
+        throw new Error(result.error?.message ?? '发送失败')
+      }
+    }
+
     /** Open the goal-loop tab in this Session's right Sidebar, if it is composed. */
     function openPanel(sessionId) {
       if (clientSidebarRight === undefined || sessionId === undefined) return
@@ -416,20 +426,85 @@ window.__ModuleLoader__.load({
       return h('span', { style: { fontSize: '12px', fontWeight: 500 } }, '目标循环')
     }
 
-    /** Right-panel tab body: the same status the dock card shows, with room to grow. */
+    /** Right-panel body: state the task, then discuss or start; status once a loop exists. */
     function GoalLoopPanel(props) {
       const status = useStatus(props.sessionId, 0)
+      const [task, setTask] = React.useState('')
+      const [sent, setSent] = React.useState(null)
+      const [error, setError] = React.useState(null)
+      const [pending, setPending] = React.useState(false)
+      const canSend = task.trim().length > 0 && !pending
+
       if (status === null) return h('div', { style: { padding: '12px', fontSize: '12px', opacity: 0.7 } }, '读取中…')
+
       if (status.active !== true) {
+        async function send(mode) {
+          if (!canSend) return
+          setPending(true)
+          setError(null)
+          const subject = task.trim()
+          const text = mode === 'discuss'
+            ? `我想做：${subject}\n\n先用 plan 模式跟我把需求聊清楚：边界、验收方式、什么算完成。谈拢之后再由你创建 goal-loop 推进。`
+            : `用 goal-loop 推进：${subject}\n\n如果目标或验收方式不清楚，先问我最关键的一个问题；清楚就直接由你创建 goal-loop。`
+          try {
+            await say(props.sessionId, text)
+            setSent(mode)
+          } catch (failure) {
+            setError(failure instanceof Error ? failure.message : String(failure))
+          } finally {
+            setPending(false)
+          }
+        }
+
         return h('div', {
-          style: { padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' },
+          style: { padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12px' },
         },
-        h('div', { style: { fontWeight: 600 } }, '这里会放目标循环'),
-        h('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: '18px' } },
-          '当前会话还没有循环。面板已经能打开，说明右栏这条通路是通的。'),
-        h('div', { style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: '18px' } },
-          '下一步：把「说清要达成什么」和「探讨需求」搬进来。'))
+        h('div', { style: { fontSize: '13px', fontWeight: 600 } }, '要达成什么？'),
+        h('textarea', {
+          rows: 4,
+          value: task,
+          placeholder: '例如：把这个项目的测试补齐，直到 CI 全绿',
+          onChange: event => { setTask(event.target.value); setSent(null) },
+          style: {
+            boxSizing: 'border-box',
+            width: '100%',
+            resize: 'vertical',
+            padding: '8px 10px',
+            borderRadius: 'var(--dsw-radius-sm, 6px)',
+            border: '1px solid var(--dsw-alias-border-l1)',
+            background: 'var(--dsw-alias-bg-layer-1)',
+            color: 'var(--dsw-alias-label-primary)',
+            font: 'inherit',
+            fontSize: '13px',
+            lineHeight: '20px',
+            outline: 'none',
+          },
+        }),
+        h('div', { style: { display: 'flex', gap: '8px' } },
+          h('button', {
+            type: 'button',
+            style: { ...TEXT_BUTTON, flex: '1 1 auto', opacity: canSend ? 1 : 0.4, cursor: canSend ? 'pointer' : 'default' },
+            disabled: !canSend,
+            onClick: () => { void send('discuss') },
+          }, '探讨需求'),
+          h('button', {
+            type: 'button',
+            style: { ...PRIMARY_BUTTON, flex: '1 1 auto', opacity: canSend ? 1 : 0.4, cursor: canSend ? 'pointer' : 'default' },
+            disabled: !canSend,
+            onClick: () => { void send('start') },
+          }, '直接开始')),
+        error === null ? null : h('div', {
+          style: { color: 'var(--dsw-alias-state-error-primary)' },
+        }, error),
+        h('div', {
+          style: { color: 'var(--dsw-alias-label-secondary)', lineHeight: '18px' },
+        }, sent === 'discuss'
+          ? '已发到左侧对话——在那里聊，谈拢后由 agent 创建循环。'
+          : sent === 'start'
+            ? '已发到左侧对话——agent 会开始创建循环。'
+            : '两个按钮都会把这句话发到左侧对话；循环只由 agent 创建。'))
       }
+
       const view = describe(status)
       const tone = toneOf(status)
       return h('div', {
